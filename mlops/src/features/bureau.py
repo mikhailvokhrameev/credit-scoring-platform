@@ -88,7 +88,10 @@ def aggregate_bureau_features(bureau_df: pd.DataFrame, bureau_cat: list) -> pd.D
     bureau_agg.columns = pd.Index([f"BURO_{col}_{stat.upper()}" for col, stat in bureau_agg.columns.tolist()])
 
     # Last active credit
-    active = bureau_df[bureau_df['CREDIT_ACTIVE_Active'] == 1]
+    # An unseen category has no fitted OHE column; it contributes no active rows.
+    # If the vocabulary expects the column, normal indexing still rejects missing inputs.
+    active = (bureau_df[bureau_df['CREDIT_ACTIVE_Active'] == 1]
+              if 'CREDIT_ACTIVE_Active' in bureau_cat else bureau_df.iloc[:0])
     active_agg = active.groupby('SK_ID_CURR').agg({'DAYS_CREDIT': ['max']})
     active_agg.columns = pd.Index(['BURO_LAST_ACTIVE_DAYS_CREDIT_MAX'])
     bureau_agg = bureau_agg.join(active_agg, how='left')

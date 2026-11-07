@@ -1,6 +1,7 @@
 from copy import deepcopy
 
 import pandas as pd
+import pytest
 from sklearn.model_selection import StratifiedKFold
 
 from src.config import load_params
@@ -149,3 +150,37 @@ def test_raw_stage_rejects_missing_protected_columns(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, 'load_holdout_ids', lambda: app.SK_ID_CURR.iloc[90:100].to_numpy())
     with pytest.raises(ValueError, match='CODE_GENDER'):
         pipe.run()
+
+
+@pytest.mark.parametrize('category_partition', ['validation', 'early_stopping'])
+def test_full_folds_ignore_bureau_category_outside_fit(synthetic_data_dir, category_partition):
+    import joblib
+    from sklearn.model_selection import train_test_split
+
+    from src.features.folds import prepare_folds
+
+    processed = synthetic_data_dir / 'processed'
+    tables = joblib.load(processed / 'tables.joblib')
+    app = pd.read_parquet(processed / 'train_features.parquet')
+    holdout = pd.read_parquet(processed / 'holdout_features.parquet')
+    ids, y = app.SK_ID_CURR.to_numpy(), app.TARGET
+    params = load_params()
+    splits = list(StratifiedKFold(2, shuffle=True, random_state=params['seed']).split(ids, y))
+    fit, es = train_test_split(
+        splits[0][0], stratify=y.iloc[splits[0][0]], random_state=params['seed'],
+        test_size=params['train']['early_stopping_fraction'],
+    )
+    outside = splits[0][1] if category_partition == 'validation' else es
+    tables['bureau']['CREDIT_ACTIVE'] = 'Closed'
+    active_ids = set(ids[outside]) | set(holdout.SK_ID_CURR)
+    tables['bureau'].loc[tables['bureau'].SK_ID_CURR.isin(active_ids), 'CREDIT_ACTIVE'] = 'Active'
+    folds = prepare_folds(tables, ids, y, params, early_stopping=True, splits=splits)
+    first = folds[0]
+    assert set(first.X_fit.index) == set(ids[fit])
+    assert not set(first.X_fit.index) & active_ids
+    encoder = first.builder.side['bureau']
+    assert 'CREDIT_ACTIVE_Active' not in encoder.encoded_columns
+    transformed = first.builder.transform(tables, ids[outside])
+    assert transformed['BURO_LAST_ACTIVE_DAYS_CREDIT_MAX'].isna().all()
+    assert 'BURO_LAST_ACTIVE_DAYS_CREDIT_MAX' not in first.selected_columns
+    assert list(transformed.columns) == first.builder.output_columns

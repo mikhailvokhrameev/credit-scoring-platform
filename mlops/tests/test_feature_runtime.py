@@ -171,3 +171,17 @@ def test_transform_schema_correct_empty_histories(relational_tables, empty_table
     history = [c for c in result if c.startswith(("BURO_", "PREV_", "INS_", "POS_", "CC_"))]
     assert history
     assert result[history].isna().all().all()
+
+
+def test_absent_active_vocabulary_preserves_roundtrip_schema(relational_tables):
+    relational_tables['bureau']['CREDIT_ACTIVE'] = ['Closed', 'Active']
+    builder = FeatureBuilder().fit(relational_tables, np.array([1]))
+    expected = builder.transform(relational_tables, np.array([2]))
+    restored = pickle.loads(pickle.dumps(builder))
+    pd.testing.assert_frame_equal(expected, restored.transform(relational_tables, np.array([2])))
+    assert 'CREDIT_ACTIVE_Active' not in builder.side['bureau'].encoded_columns
+    assert pd.isna(expected.loc[2, 'BURO_LAST_ACTIVE_DAYS_CREDIT_MAX'])
+    broken = {k: v.drop(columns='CREDIT_ACTIVE') if k == 'bureau' else v
+              for k, v in relational_tables.items()}
+    with pytest.raises(ValueError, match='Missing side-table columns'):
+        restored.transform(broken, np.array([2]))
