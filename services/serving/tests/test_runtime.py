@@ -379,3 +379,35 @@ def test_ui_runtime_metadata(registry):
         row = client.get('/v1/clients/41').json()
         assert row['categorical_options']['FLAG_OWN_CAR'] == ['N', 'Y']
         assert set(row['categorical_options']) <= set(row['override_fields'])
+
+
+def test_exact_client_metadata_with_shared_snapshot_different_vocabularies(registry):
+    from dataclasses import replace
+    from types import MappingProxyType
+
+    views = dict(registry.active.models)
+    original = views[("logreg", "1")]
+    builder = copy.deepcopy(original.bundle.builder)
+    builder.app_preprocessor.category_mappings["FLAG_OWN_CAR"] = {"N": 0, "B_ONLY": 1}
+    views[("logreg", "1")] = replace(original, bundle=replace(original.bundle, builder=builder))
+    registry.active = replace(registry.active, models=MappingProxyType(views))
+    with TestClient(create_app(registry)) as client:
+        a = client.get('/v1/clients/41', params={'snapshot_id':'common-synthetic-cohort','registered_name':'lgbm','version':'1'})
+        b = client.get('/v1/clients/41', params={'snapshot_id':'common-synthetic-cohort','registered_name':'logreg','version':'1'})
+        assert a.status_code == b.status_code == 200
+        assert a.json()['categorical_options']['FLAG_OWN_CAR'] == ['N','Y']
+        assert b.json()['categorical_options']['FLAG_OWN_CAR'] == ['B_ONLY','N']
+        assert b.json()['model'] == {'registered_name':'logreg','version':'1'}
+        assert b.json()['snapshot_id'] == a.json()['snapshot_id']
+
+
+@pytest.mark.parametrize('params,code', [
+    ({'registered_name':'lgbm'},422),
+    ({'version':'1'},422),
+    ({'registered_name':'lgbm','version':'champion'},422),
+    ({'registered_name':'lgbm','version':'999'},404),
+    ({'registered_name':'lgbm','version':'1','snapshot_id':'wrong'},409),
+])
+def test_client_metadata_rejects_invalid_exact_ref(registry, params, code):
+    with TestClient(create_app(registry)) as client:
+        assert client.get('/v1/clients/41', params=params).status_code == code

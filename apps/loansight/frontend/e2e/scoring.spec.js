@@ -72,6 +72,12 @@ test("login → client → what-if → prediction → comparison → immutable h
     else if (path.includes("/clients/features/"))
       body = {
         client_id: 41,
+        model: {
+          registered_name: new URL(route.request().url()).searchParams.get(
+            "registered_name",
+          ),
+          version: new URL(route.request().url()).searchParams.get("version"),
+        },
         snapshot_id: "snapshot-1",
         application: app,
         override_fields: Object.keys(app),

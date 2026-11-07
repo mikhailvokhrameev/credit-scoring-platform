@@ -41,3 +41,20 @@ export const explanationData = (value) => {
     output_space: value.output_space,
   };
 };
+
+// Compare edits must be recognized by both frozen builders. Original raw values
+// remain unchanged; explicit null remains supported for common override fields.
+export const comparisonPanelData = (first, second) => ({
+  ...first,
+  override_fields: first.override_fields.filter((key) =>
+    second.override_fields.includes(key),
+  ),
+  categorical_options: Object.fromEntries(
+    Object.entries(first.categorical_options).map(([key, options]) => [
+      key,
+      options.filter((option) =>
+        second.categorical_options[key]?.includes(option),
+      ),
+    ]),
+  ),
+});

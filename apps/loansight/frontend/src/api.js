@@ -90,8 +90,10 @@ export const clientsAPI = {
 
   search: (params) => api.get("/clients/search/", { params }),
 
-  getFeatures: (skIdCurr, snapshot_id) =>
-    api.get(`/clients/features/${skIdCurr}/`, { params: { snapshot_id } }),
+  getFeatures: (skIdCurr, snapshot_id, model) =>
+    api.get(`/clients/features/${skIdCurr}/`, {
+      params: { snapshot_id, ...model },
+    }),
 };
 
 export default api;

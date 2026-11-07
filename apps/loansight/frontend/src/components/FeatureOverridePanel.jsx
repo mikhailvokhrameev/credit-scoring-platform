@@ -155,6 +155,7 @@ export default function FeatureOverridePanel({
       setEditedNumeric((prev) => ({ ...prev, [key]: null }));
       return;
     }
+    if (!Number.isFinite(parsed) || (isYears && parsed < 0)) return;
     const stored = isYears ? -(parsed * 365) : parsed;
     setEditedNumeric((prev) => ({ ...prev, [key]: stored }));
   };
@@ -193,13 +194,13 @@ export default function FeatureOverridePanel({
   const getNumericDisplayValue = (key, isYears) => {
     const val = editedNumeric[key];
     if (val === null || val === undefined) return "";
-    return isYears ? Math.round(Math.abs(val) / 365) : val;
+    return isYears ? Math.abs(val) / 365 : val;
   };
 
   const getNumericOriginalDisplay = (key, isYears) => {
     const orig = features?.numeric_features?.[key];
     if (orig === null || orig === undefined) return "No data";
-    return isYears ? Math.round(Math.abs(orig) / 365) : orig;
+    return isYears ? Math.abs(orig) / 365 : orig;
   };
 
   const getCategoricalOriginalDisplay = (key) => {
@@ -299,6 +300,7 @@ export default function FeatureOverridePanel({
                   value={displayVal}
                   placeholder={displayVal === "" ? "No data" : undefined}
                   step="any"
+                  min={isYears ? 0 : undefined}
                   onChange={(e) =>
                     handleNumericChange(key, e.target.value, isYears)
                   }

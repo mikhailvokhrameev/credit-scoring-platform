@@ -140,6 +140,9 @@
             "title": "Missing Policy",
             "type": "string"
           },
+          "model": {
+            "$ref": "#/components/schemas/ModelRef"
+          },
           "money_unit": {
             "title": "Money Unit",
             "type": "string"
@@ -158,6 +161,7 @@
         },
         "required": [
           "client_id",
+          "model",
           "snapshot_id",
           "application",
           "money_unit",
@@ -699,6 +703,42 @@
                 }
               ],
               "title": "Snapshot Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "registered_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Registered Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 30,
+                  "pattern": "^[1-9][0-9]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
             }
           }
         ],

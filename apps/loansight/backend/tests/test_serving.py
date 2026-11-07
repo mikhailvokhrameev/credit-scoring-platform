@@ -254,3 +254,11 @@ def test_invalid_prediction_not_persisted(auth_client, serving, monkeypatch, bad
     response = auth_client.post("/api/compare/" if comparison else "/api/experiments/", payload, format="json")
     assert response.status_code == 503
     assert not Experiment.objects.exists()
+
+
+def test_client_metadata_forwards_exact_model_and_snapshot(auth_client, serving):
+    calls, _ = serving
+    response = auth_client.get('/api/clients/features/100001/', {'registered_name':'credit_xgb','version':'7','snapshot_id':'snap'})
+    assert response.status_code == 200
+    assert calls[-1].url.path == '/v1/clients/100001'
+    assert dict(calls[-1].url.params) == {'registered_name':'credit_xgb','version':'7','snapshot_id':'snap'}

@@ -125,6 +125,7 @@ class SearchResponse(ClosedModel):
 
 
 class ClientResponse(ClientSummary):
+    model: ModelRef
     snapshot_id: str
     application: dict[str, Any]
     money_unit: str

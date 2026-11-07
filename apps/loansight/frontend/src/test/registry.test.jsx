@@ -48,15 +48,18 @@ const experiment = {
 beforeEach(() => {
   vi.clearAllMocks();
   modelsAPI.getAll.mockResolvedValue({ data: catalog });
-  clientsAPI.getFeatures.mockResolvedValue({
-    data: {
-      client_id: 41,
-      snapshot_id: "snapshot-1",
-      application: { AMT_CREDIT: 100, DAYS_BIRTH: -14600, FLAG_OWN_CAR: "Y" },
-      override_fields: ["AMT_CREDIT", "DAYS_BIRTH", "FLAG_OWN_CAR"],
-      categorical_options: { FLAG_OWN_CAR: ["Y", "N"] },
-    },
-  });
+  clientsAPI.getFeatures.mockImplementation(
+    async (_id, _snapshot, model = ref) => ({
+      data: {
+        client_id: 41,
+        model,
+        snapshot_id: "snapshot-1",
+        application: { AMT_CREDIT: 100, DAYS_BIRTH: -14600, FLAG_OWN_CAR: "Y" },
+        override_fields: ["AMT_CREDIT", "DAYS_BIRTH", "FLAG_OWN_CAR"],
+        categorical_options: { FLAG_OWN_CAR: ["Y", "N"] },
+      },
+    }),
+  );
   experimentsAPI.create.mockResolvedValue({ data: experiment });
 });
 test("catalog cards show exact version, evaluation partitions and no mutation actions", async () => {
@@ -144,6 +147,7 @@ test("comparison uses exact refs and a single common snapshot and overrides", as
   });
   await screen.findByText("Manual Override");
   fireEvent.click(screen.getByRole("checkbox"));
+  await waitFor(() => expect(screen.getByText("Compare Models")).toBeEnabled());
   fireEvent.click(screen.getByText("Compare Models"));
   await waitFor(() =>
     expect(modelsAPI.compare).toHaveBeenCalledWith({
@@ -280,4 +284,90 @@ test("exact model identity is independent of JSON key order", () => {
   expect(modelKey({ version: "17", registered_name: "credit-lgbm" })).toBe(
     modelKey({ registered_name: "credit-lgbm", version: "17" }),
   );
+});
+
+test("fractional employment years stay visible and serialize raw days, negative edits rejected", async () => {
+  const onChange = vi.fn();
+  render(
+    <FeatureOverridePanel
+      features={{
+        numeric_features: { DAYS_EMPLOYED: -365 },
+        categorical_features: {},
+        override_fields: ["DAYS_EMPLOYED"],
+        categorical_options: {},
+      }}
+      onChange={onChange}
+    />,
+  );
+  const input = screen.getByRole("spinbutton", { name: "Years Employed" });
+  fireEvent.change(input, { target: { value: "1.5" } });
+  expect(input).toHaveValue(1.5);
+  await waitFor(() =>
+    expect(onChange).toHaveBeenLastCalledWith({ DAYS_EMPLOYED: -547.5 }, {}),
+  );
+  onChange.mockClear();
+  fireEvent.change(input, { target: { value: "-2" } });
+  expect(input).toHaveValue(1.5);
+  expect(onChange).not.toHaveBeenCalled();
+});
+test("same snapshot exact model metadata changes vocabulary; comparison permits only intersection", async () => {
+  clientsAPI.getFeatures.mockImplementation(async (id, snapshot, model) => ({
+    data: {
+      client_id: id,
+      model: model || ref,
+      snapshot_id: snapshot,
+      application: { FLAG_OWN_CAR: "N" },
+      override_fields: ["FLAG_OWN_CAR"],
+      categorical_options: {
+        FLAG_OWN_CAR:
+          model?.registered_name === refB.registered_name
+            ? ["N", "B_ONLY"]
+            : ["N", "A_ONLY"],
+      },
+    },
+  }));
+  render(<Dashboard />);
+  fireEvent.change(screen.getByPlaceholderText("e.g. 100042"), {
+    target: { value: "41" },
+  });
+  await screen.findByText("Manual Override");
+  expect(clientsAPI.getFeatures).toHaveBeenLastCalledWith(
+    41,
+    "snapshot-1",
+    ref,
+  );
+  fireEvent.click(screen.getByText("Manual Override"));
+  expect(screen.getByRole("option", { name: "A_ONLY" })).toBeInTheDocument();
+  const selector = screen
+    .getAllByRole("combobox")
+    .find((select) =>
+      [...select.options].some((option) => option.value === modelKey(refB)),
+    );
+  fireEvent.change(selector, { target: { value: JSON.stringify(refB) } });
+  await screen.findByText("Manual Override");
+  fireEvent.click(screen.getByText("Manual Override"));
+  expect(
+    await screen.findByRole("option", { name: "B_ONLY" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: "A_ONLY" })).toBeNull();
+  fireEvent.change(selector, { target: { value: JSON.stringify(ref) } });
+  await screen.findByText("Manual Override");
+  fireEvent.click(screen.getByRole("checkbox"));
+  await waitFor(() => expect(screen.getByText("Compare Models")).toBeEnabled());
+  fireEvent.click(screen.getByText("Manual Override"));
+  expect(screen.queryByRole("option", { name: "A_ONLY" })).toBeNull();
+  expect(screen.queryByRole("option", { name: "B_ONLY" })).toBeNull();
+  expect(screen.getByRole("option", { name: "N" })).toBeInTheDocument();
+});
+test("a valid client lookup clears a previous missing-client error", async () => {
+  clientsAPI.getFeatures.mockRejectedValueOnce({
+    response: { data: { detail: "Missing first client" } },
+  });
+  render(<Dashboard />);
+  const input = screen.getByPlaceholderText("e.g. 100042");
+  fireEvent.change(input, { target: { value: "42" } });
+  await screen.findByText("Missing first client");
+  fireEvent.change(input, { target: { value: "41" } });
+  await screen.findByText("Manual Override");
+  expect(screen.queryByText("Missing first client")).toBeNull();
 });

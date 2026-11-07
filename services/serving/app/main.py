@@ -129,7 +129,16 @@ def create_app(registry=None, manifest_path=None, poll_seconds=None):
             ],
         }
 
-    def client_view(release, snapshot_id):
+    def client_view(release, snapshot_id, registered_name=None, version=None):
+        if registered_name is not None or version is not None:
+            if registered_name is None or version is None:
+                raise HTTPException(422, "Both registered_name and version are required")
+            view = release.models.get((registered_name, version))
+            if view is None:
+                raise HTTPException(404, "Exact model version is unavailable")
+            if snapshot_id is not None and view.entry.snapshot_id != snapshot_id:
+                raise HTTPException(409, "Model and snapshot are incompatible")
+            return view
         if snapshot_id is None:
             return release.models[
                 (release.default.registered_name, release.default.version)
@@ -178,8 +187,13 @@ def create_app(registry=None, manifest_path=None, poll_seconds=None):
             409: {"model": ErrorResponse},
         },
     )
-    def client(client_id: int, snapshot_id: str | None = None):
-        view = client_view(active(), snapshot_id)
+    def client(
+        client_id: int,
+        snapshot_id: str | None = None,
+        registered_name: str | None = Query(None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$", max_length=200),
+        version: str | None = Query(None, pattern=r"^[1-9][0-9]*$", max_length=30),
+    ):
+        view = client_view(active(), snapshot_id, registered_name, version)
         frame = view.application.loc[view.application.SK_ID_CURR == client_id]
         if frame.empty:
             raise HTTPException(404, "Client does not exist in snapshot")
@@ -187,6 +201,7 @@ def create_app(registry=None, manifest_path=None, poll_seconds=None):
 
         return {
             "client_id": client_id,
+            "model": {"registered_name": view.entry.registered_name, "version": view.entry.version},
             "snapshot_id": view.entry.snapshot_id,
             "application": clean(frame)[0],
             "money_unit": "Home Credit units",

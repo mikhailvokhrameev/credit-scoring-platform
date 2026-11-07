@@ -4,6 +4,7 @@ import {
   modelLabel,
   errorMessage,
   clientPanelData,
+  comparisonPanelData,
   explanationData,
 } from "../registry";
 import { experimentsAPI, clientsAPI, modelsAPI } from "../api";
@@ -349,6 +350,7 @@ export default function Dashboard() {
     let cancelled = false;
     setClientFeatures(null);
     setFeaturesLoading(true);
+    setFeaturesError("");
     resetOverrides();
     const timer = setTimeout(async () => {
       try {
@@ -356,11 +358,47 @@ export default function Dashboard() {
           (item) => modelKey(item.model) === selectedModelId,
         );
         if (!entry) throw new Error("Choose a released model version.");
-        const res = await clientsAPI.getFeatures(
-          Number(formData.sk_id_curr),
-          entry.snapshot_id,
+        const entries = [entry];
+        if (compareMode) {
+          const other = models.find(
+            (item) => modelKey(item.model) === selectedModelIdB,
+          );
+          if (
+            !other ||
+            modelKey(other.model) === modelKey(entry.model) ||
+            other.snapshot_id !== entry.snapshot_id
+          )
+            throw new Error(
+              "Choose two different versions on the same snapshot.",
+            );
+          entries.push(other);
+        }
+        const responses = await Promise.all(
+          entries.map(async (item) => {
+            const res = await clientsAPI.getFeatures(
+              Number(formData.sk_id_curr),
+              item.snapshot_id,
+              item.model,
+            );
+            if (
+              !res.data.model ||
+              modelKey(res.data.model) !== modelKey(item.model) ||
+              res.data.snapshot_id !== item.snapshot_id
+            )
+              throw new Error(
+                "Client metadata does not match the selected exact model and snapshot.",
+              );
+            return clientPanelData(res.data);
+          }),
         );
-        if (!cancelled) setClientFeatures(clientPanelData(res.data));
+        if (!cancelled) {
+          setFeaturesError("");
+          setClientFeatures(
+            responses.length === 2
+              ? comparisonPanelData(...responses)
+              : responses[0],
+          );
+        }
       } catch (err) {
         if (!cancelled)
           setFeaturesError(
@@ -374,7 +412,13 @@ export default function Dashboard() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [formData.sk_id_curr, selectedModelId, models]);
+  }, [
+    formData.sk_id_curr,
+    selectedModelId,
+    selectedModelIdB,
+    compareMode,
+    models,
+  ]);
 
   const handleClientSelected = (sk_id_curr) => {
     setFormData({ sk_id_curr: String(sk_id_curr) });
@@ -559,8 +603,10 @@ export default function Dashboard() {
                   {compareMode && (
                     <div className="mt-3">
                       <p className="text-xs text-muted">
-                        Both versions must use the same snapshot and identical
-                        overrides. Historical aggregates stay fixed.
+                        Category edits use the intersection of both fitted
+                        vocabularies. Both versions must use the same snapshot
+                        and identical overrides. Historical aggregates stay
+                        fixed.
                       </p>
                       <label className="block text-sm font-medium mb-2 text-main">
                         Model B
