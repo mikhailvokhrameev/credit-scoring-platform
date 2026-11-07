@@ -183,3 +183,8 @@ CORS_ALLOW_METHODS = [
     'POST',
     'PUT',
 ]
+
+# Internal address and bounded timeouts are deployment configuration.
+SERVING_URL = os.environ.get('SERVING_URL', 'http://serving:8000')
+SERVING_CONNECT_TIMEOUT = os.environ.get('SERVING_CONNECT_TIMEOUT', '3')
+SERVING_READ_TIMEOUT = os.environ.get('SERVING_READ_TIMEOUT', '30')

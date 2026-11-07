@@ -1,10 +1,21 @@
-from django.urls import path, include
+from django.urls import include, path
 from rest_framework.routers import DefaultRouter
+
 from .views import (
-    CustomTokenObtainPairView, CookieTokenRefreshView, RegisterView, CurrentUserView, LogoutView,
-    ExperimentViewSet, ExperimentClearView,
-    ClientPresetsView, ClientSearchView, ClientFeaturesView,
-    MLModelListView, MLModelDetailView, MLModelClearView, CompareModelsView,
+    ClientFeaturesView,
+    ClientPresetsView,
+    ClientSearchView,
+    CompareModelsView,
+    CookieTokenRefreshView,
+    CurrentUserView,
+    CustomTokenObtainPairView,
+    ExperimentClearView,
+    ExperimentViewSet,
+    LogoutView,
+    MLModelClearView,
+    MLModelDetailView,
+    MLModelListView,
+    RegisterView,
 )
 
 router = DefaultRouter()
