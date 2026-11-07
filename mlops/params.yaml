@@ -33,3 +33,11 @@ gate:
 
 explainability:
   background_samples: 100
+
+demo:
+  max_clients: 100
+  bundle_dir: artifacts/lgbm_model/bundle
+  output_dir: artifacts/demo
+  raw_dir: data/raw
+  cache_dir: data/cache
+  holdout_ids: data/processed/holdout_ids.json

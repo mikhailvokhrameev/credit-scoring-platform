@@ -84,6 +84,22 @@ stages:
         - artifacts/${item}_model/selected_features.json
         - artifacts/${item}_model/feature_importance.csv
         - artifacts/${item}_model/preparation_fingerprint.txt
+        - artifacts/${item}_model/bundle
       metrics:
         - artifacts/${item}_model/metrics.json:
             cache: false
+
+  demo:
+    cmd: python -m src.features.export_demo
+    deps:
+      - ${demo.bundle_dir}
+      - data/raw
+      - data/cache
+      - data/processed/holdout_ids.json
+      - src/features
+      - src/data/preprocessor.py
+      - src/models/bundle.py
+    params:
+      - demo
+    outs:
+      - ${demo.output_dir}
