@@ -174,3 +174,83 @@ def test_ref_unknown_fields_rejected(auth_client, serving):
         "/api/experiments/", {"sk_id_curr": 100001, "model": {**REF, "uri": "/tmp/model"}}, format="json"
     )
     assert response.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "catalog",
+    [
+        {},
+        {"default": REF, "models": None},
+        {"default": REF, "models": [{}]},
+        {"default": REF, "models": [{"model": REF, "run_id": None}]},
+    ],
+)
+@pytest.mark.parametrize("endpoint", ["/api/models/", "/api/experiments/"])
+def test_malformed_catalog_returns_503(auth_client, monkeypatch, catalog, endpoint):
+    original = httpx.Client
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda **kw: original(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=catalog)), **kw),
+    )
+    response = (
+        auth_client.get(endpoint)
+        if endpoint.endswith("models/")
+        else auth_client.post(endpoint, {"sk_id_curr": 100001}, format="json")
+    )
+    assert response.status_code == 503
+    assert not Experiment.objects.exists()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"overrides": {}},
+        {"overrides": {"AMT_CREDIT": True}},
+        {"probability": None},
+        {"probability": "0.2"},
+        {"probability": True},
+        {"probability": 1.1},
+        {"threshold": None},
+        {"threshold": False},
+        {"threshold": -1},
+        {"latency_ms": "10"},
+        {"latency_ms": -1},
+        {"risk_label": "Medium"},
+        {"explanation": {}},
+        {"explanation": {"base_value": None}},
+        {
+            "explanation": {
+                "base_value": 0.1,
+                "output_space": "probability",
+                "feature_names": ["x"],
+                "values": [],
+                "contributions": [0.1],
+            }
+        },
+    ],
+)
+@pytest.mark.parametrize("comparison", [False, True])
+def test_invalid_prediction_not_persisted(auth_client, serving, monkeypatch, bad, comparison):
+    # Corrupt the HTTP response after the real fixture transport replies.
+    with httpx.Client() as client:
+        cls = type(client)
+    original = cls.request
+    count = 0
+
+    def request(self, method, path, **kwargs):
+        nonlocal count
+        response = original(self, method, path, **kwargs)
+        if path == "/v1/predictions":
+            count += 1
+            if not comparison or count == 2:
+                return httpx.Response(200, json={**response.json(), **bad})
+        return response
+
+    monkeypatch.setattr(cls, "request", request)
+    payload = {"sk_id_curr": 100001, "overrides": {"AMT_CREDIT": 1}}
+    if comparison:
+        payload.update(model_a=REF, model_b=OTHER)
+    response = auth_client.post("/api/compare/" if comparison else "/api/experiments/", payload, format="json")
+    assert response.status_code == 503
+    assert not Experiment.objects.exists()
