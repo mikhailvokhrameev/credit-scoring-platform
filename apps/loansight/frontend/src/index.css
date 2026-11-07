@@ -1,0 +1,59 @@
+@import "./App.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-color: #f9fafb;
+  --header-bg: #ffffff;
+  --card-bg: #ffffff;
+  --border-color: #e5e7eb;
+  
+  --primary: #111827;
+  --primary-hover: #374151;
+  --primary-foreground: #ffffff;
+
+  --text-main: #111827;
+  --text-muted: #6b7280;
+  --error: #ef4444;
+  --error-bg: #fef2f2;
+  --success: #10b981;
+  --success-bg: #ecfdf5;
+  --warning: #f59e0b;
+  --warning-bg: #fffbeb;
+  --primary-foreground: #ffffff;
+  --hover-bg: #f3f4f6;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+}
+
+body.dark-theme {
+  --bg-color: #05070b;
+  --header-bg: #090c10;
+  --card-bg: #090c10;
+  --border-color: #2b2e31;
+  
+  --primary: #f9fafb;
+  --primary-hover: #e5e7eb;
+  --primary-foreground: #05070b;
+
+  --text-main: #f9fafb;
+  --text-muted: #9ca3af;
+  --primary-foreground: #05070b;
+  --hover-bg: #161a20;
+  --error-bg: #7f1d1d;
+  --success-bg: #064e3b;
+  --warning-bg: #78350f;
+}
+
+@layer base {
+  * {
+    @apply box-border m-0 p-0;
+  }
+  body {
+    @apply font-sans bg-bg text-main antialiased transition-colors duration-300;
+  }
+}

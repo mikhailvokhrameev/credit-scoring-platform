@@ -1,0 +1,12 @@
+.app-container {
+  @apply min-h-screen flex flex-col;
+}
+
+.main-content {
+  @apply flex-1 p-8 max-w-[1000px] mx-auto w-full;
+}
+
+.form-input,
+.form-select {
+  @apply w-full p-[0.625rem] border border-border rounded-sm text-sm bg-bg text-main transition-all duration-200 focus:border-primary focus:outline-none;
+}
