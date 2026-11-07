@@ -46,6 +46,11 @@ def test_run_training_logreg_smoke(synthetic_data_dir, tmp_path):
     assert v is not None
     run = client.get_run(v.run_id)
     assert run.data.tags["guardrails"] == "brier,fairness"
+    from src.models.bundle import validate_bundle
+    metadata = validate_bundle(tmp_path / "art/logreg_model/bundle")
+    assert metadata["provenance"]["config"] == p
+    assert metadata["provenance"]["training_params"]["training_config_sha256"]
+    assert metadata["provenance"]["run_id"] == v.run_id
     artifacts = {a.path for a in client.list_artifacts(v.run_id, "guardrails")}
     assert {"guardrails/fairness_gender.csv", "guardrails/fairness_age.csv",
             "guardrails/reliability.csv", "guardrails/reliability.png"} <= artifacts

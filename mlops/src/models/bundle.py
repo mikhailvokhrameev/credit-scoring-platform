@@ -20,6 +20,7 @@ REQUIRED = (
     "thresholds.json",
     "preprocessing.json",
     "metadata.json",
+    "training_config.json",
 )
 
 
@@ -54,7 +55,42 @@ def _state(value):
     raise ValueError(f"Unsupported preprocessing state: {type(value)}")
 
 
-def _preprocessing(builder):
+def record_training_config(params):
+    """Bind the actual training configuration to an immutable MLflow run param."""
+    import mlflow
+
+    # MLflow rejects changing an existing parameter before the artifact is written.
+    mlflow.log_param("training_config_sha256", _digest(params))
+    mlflow.log_dict(params, "training/config.json")
+
+
+def _wrapper_preprocessing(wrapper):
+    """Include fitted model-level transforms in the preprocessing identity."""
+    from sklearn.impute import SimpleImputer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import StandardScaler
+    from sklearn.utils.validation import check_is_fitted
+
+    from src.models.logreg_model import LogRegModel
+
+    if isinstance(wrapper, LogRegModel):
+        pipeline = wrapper.model
+        expected = [("imputer", SimpleImputer), ("scaler", StandardScaler), ("clf", LogisticRegression)]
+        if not isinstance(pipeline, Pipeline) or [name for name, _ in pipeline.steps] != [p[0] for p in expected]:
+            raise ValueError("Incomplete fitted LogReg pipeline")
+        for (name, step), (_, cls) in zip(pipeline.steps, expected):
+            if not isinstance(step, cls):
+                raise ValueError(f"Incomplete fitted LogReg component: {name}")
+            try:
+                check_is_fitted(step)
+            except Exception as exc:
+                raise ValueError(f"Incomplete fitted LogReg component: {name}") from exc
+        return _state(pipeline.steps[:-1])
+    return None
+
+
+def _preprocessing(builder, wrapper=None):
     if not getattr(builder, "output_columns", None) or not getattr(builder, "application_columns", None):
         raise ValueError("Incomplete preprocessing: builder not fitted")
     if not hasattr(builder.app_preprocessor, "category_mappings"):
@@ -75,7 +111,8 @@ def _preprocessing(builder):
         for directory in ("features", "data")
         for p in sorted((source / directory).glob("*.py"))
     }
-    return {"transform_version": versions, "fitted_state": _state(builder)}
+    return {"transform_version": versions, "fitted_state": _state(builder),
+            "wrapper_preprocessing": _wrapper_preprocessing(wrapper) if wrapper is not None else None}
 
 
 def _read(path):
@@ -97,7 +134,7 @@ def validate_bundle(bundle_dir: Path) -> dict:
         wrapper = joblib.load(path / "model.joblib")
         builder = joblib.load(path / "feature_builder.joblib")
         preprocessing = _read(path / "preprocessing.json")
-        if preprocessing != _preprocessing(builder):
+        if preprocessing != _preprocessing(builder, wrapper):
             raise ValueError("Inconsistent preprocessing state or transformation version")
         names = [column["name"] for column in schema]
         if not names or len(set(names)) != len(names) or names != selected or names != wrapper.features_:
@@ -123,6 +160,19 @@ def validate_bundle(bundle_dir: Path) -> dict:
             raise ValueError("Invalid SHAP background schema")
         if [str(dtype) for dtype in background.dtypes] != [column["dtype"] for column in schema]:
             raise ValueError("Invalid SHAP background dtypes")
+        try:
+            probabilities = np.asarray(wrapper.predict_proba(background.copy()))
+        except Exception as exc:
+            raise ValueError("Incomplete fitted model: background prediction failed") from exc
+        if probabilities.shape != (len(background),) or not np.isfinite(probabilities).all():
+            raise ValueError("Invalid fitted model prediction shape or nonfinite probabilities")
+        if ((probabilities < 0) | (probabilities > 1)).any():
+            raise ValueError("Invalid fitted model prediction probabilities")
+        config = _read(path / "training_config.json")
+        if metadata["provenance"]["config"] != config or builder.params != config:
+            raise ValueError("Inconsistent original training configuration")
+        if metadata["provenance"]["training_params"].get("training_config_sha256") != _digest(config):
+            raise ValueError("Original training configuration digest mismatch")
         return metadata
     except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
         raise ValueError(f"Incomplete or invalid bundle: {exc}") from exc
@@ -141,11 +191,17 @@ def export_bundle(run_id: str, output_dir: Path, params: dict) -> Path:
     with tempfile.TemporaryDirectory() as temporary:
         state_dir = Path(client.download_artifacts(run_id, "inference_state", temporary))
         thresholds_path = Path(client.download_artifacts(run_id, "inference/thresholds.json", temporary))
+        config_path = Path(client.download_artifacts(run_id, "training/config.json", temporary))
+        config = _read(config_path)
+        if run.data.params.get("training_config_sha256") != _digest(config):
+            raise ValueError("Original training configuration digest mismatch")
+        shutil.copyfile(config_path, output_dir / "training_config.json")
         for name in REQUIRED[:5]:
             shutil.copyfile(state_dir / name, output_dir / name)
         shutil.copyfile(thresholds_path, output_dir / "thresholds.json")
     builder = joblib.load(output_dir / "feature_builder.joblib")
-    preprocessing = _preprocessing(builder)
+    wrapper = joblib.load(output_dir / "model.joblib")
+    preprocessing = _preprocessing(builder, wrapper)
     background = pd.read_parquet(output_dir / "shap_background.parquet")
     schema = [{"name": name, "dtype": str(dtype)} for name, dtype in background.dtypes.items()]
     metadata = {
@@ -158,7 +214,7 @@ def export_bundle(run_id: str, output_dir: Path, params: dict) -> Path:
             "run_id": run_id,
             "experiment_id": run.info.experiment_id,
             "training_params": dict(run.data.params),
-            "config": params,
+            "config": config,
             "data_fingerprint": (output_dir / "preparation_fingerprint.txt").read_text(),
             "tags": dict(run.data.tags),
         },

@@ -1,5 +1,6 @@
 import hashlib
 import json
+from pathlib import Path
 
 import joblib
 import mlflow
@@ -8,7 +9,7 @@ import pytest
 
 from src.config import load_params
 from src.features.runtime import FeatureBuilder
-from src.models.bundle import export_bundle, validate_bundle
+from src.models.bundle import export_bundle, record_training_config, validate_bundle
 from src.models.train import MODEL_REGISTRY
 from tests.test_feature_runtime import relational_tables as relational_tables
 from tests.test_feature_runtime import tables as tables
@@ -32,6 +33,7 @@ def source(tmp_path, tables):
 def publish(state, wrapper):
     joblib.dump(wrapper, state / "model.joblib")
     with mlflow.start_run() as run:
+        record_training_config(joblib.load(state / "feature_builder.joblib").params)
         mlflow.log_metrics({"holdout_roc_auc": 0.75, "holdout_fairness_min_di": 0.9})
         mlflow.log_dict({"best_business_threshold": 0.4}, "inference/thresholds.json")
         mlflow.log_artifacts(str(state), "inference_state")
@@ -134,3 +136,59 @@ def test_undefined_ancillary_metric_is_explicit_null(source, tmp_path):
     out = export_bundle(run_id, tmp_path / "bundle",
                         {**load_params(), "mlflow": {"tracking_uri": mlflow.get_tracking_uri()}})
     assert validate_bundle(out)["metrics"]["holdout_fairness_age_di_ratio"] is None
+
+
+@pytest.mark.parametrize("component", ["imputer", "scaler", "clf"])
+def test_unfitted_wrapper_component_rejected(source, tmp_path, component):
+    from sklearn.base import clone
+
+    state, X = source
+    wrapper = MODEL_REGISTRY["logreg"]().fit(X, np.array([0, 1]))
+    steps = wrapper.model.steps
+    wrapper.model.steps = [(name, clone(step) if name == component else step) for name, step in steps]
+    run_id = publish(state, wrapper)
+    with pytest.raises(ValueError, match="fitted|prediction"):
+        export_bundle(run_id, tmp_path / "broken",
+                      {"mlflow": {"tracking_uri": mlflow.get_tracking_uri()}})
+
+
+def test_wrapper_preprocessing_changes_identity(source, tmp_path):
+    state, X = source
+    wrapper = MODEL_REGISTRY["logreg"]().fit(X, np.array([0, 1]))
+    run_id = publish(state, wrapper)
+    params = {"mlflow": {"tracking_uri": mlflow.get_tracking_uri()}}
+    first = validate_bundle(export_bundle(run_id, tmp_path / "first", params))
+    wrapper.model.named_steps["scaler"].mean_ += 1
+    second_run = publish(state, wrapper)
+    second = validate_bundle(export_bundle(second_run, tmp_path / "second", params))
+    assert first["preprocessing_id"] != second["preprocessing_id"]
+
+
+def test_reexport_preserves_original_training_config(source, tmp_path):
+    state, X = source
+    wrapper = MODEL_REGISTRY["logreg"]().fit(X, np.array([0, 1]))
+    run_id = publish(state, wrapper)
+    params = load_params()
+    params["mlflow"]["tracking_uri"] = mlflow.get_tracking_uri()
+    initial = validate_bundle(export_bundle(run_id, tmp_path / "bundle", params))
+    params["seed"] += 1
+    params["business"]["fn_cost"] += 2
+    params["features"]["top_n"] += 3
+    again = validate_bundle(export_bundle(run_id, tmp_path / "bundle", params))
+    assert again["provenance"]["config"] == initial["provenance"]["config"]
+    assert again["provenance"]["config"] == joblib.load(state / "feature_builder.joblib").params
+
+
+def test_training_config_cannot_be_replaced(tmp_path):
+    from mlflow.exceptions import MlflowException
+    from mlflow.tracking import MlflowClient
+
+    params = load_params()
+    with mlflow.start_run() as run:
+        record_training_config(params)
+        changed = {**params, "seed": params["seed"] + 1}
+        with pytest.raises(MlflowException):
+            record_training_config(changed)
+    client = MlflowClient()
+    recorded = client.download_artifacts(run.info.run_id, "training/config.json", str(tmp_path))
+    assert json.loads(Path(recorded).read_text()) == params

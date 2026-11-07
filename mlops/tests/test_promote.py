@@ -15,7 +15,7 @@ from mlflow.tracking import MlflowClient
 
 from src.features.runtime import FeatureBuilder
 from src.models import promote as promote_module
-from src.models.bundle import export_bundle
+from src.models.bundle import export_bundle, record_training_config
 from src.models.logreg_model import LogRegModel
 from src.models.promote import promote
 from tests.test_feature_runtime import tables
@@ -53,6 +53,7 @@ def _register(client: MlflowClient, auc: float, min_di: float | None, alias: str
                 state.mkdir()
                 inputs = tables.__wrapped__()
                 builder = FeatureBuilder(base=True).fit(inputs, np.array([1, 2]))
+                record_training_config(builder.params)
                 X = builder.transform(inputs, np.array([1, 2])).iloc[:, :2].astype(float)
                 wrapper = LogRegModel().fit(X, np.array([0, 1]))
                 joblib.dump(builder, state / "feature_builder.joblib")
@@ -207,4 +208,27 @@ def test_invalid_bundle_preserves_champion(client, params):
         broken.write_text("{}")
         client.log_artifact(challenger.run_id, str(broken), "bundle")
     assert promote(NAME, params, client) is False
+    assert _champion(client) == champion
+
+
+def test_unfitted_pipeline_with_fresh_checksum_preserves_champion(client, params, caplog):
+    import hashlib
+
+    from sklearn.impute import SimpleImputer
+
+    champion = _register(client, .75, .9, "champion")
+    _register(client, .80, .9, "challenger")
+    candidate = client.get_model_version_by_alias(NAME, "challenger")
+    with tempfile.TemporaryDirectory() as temporary:
+        bundle = Path(client.download_artifacts(candidate.run_id, "bundle", temporary))
+        wrapper = joblib.load(bundle / "model.joblib")
+        wrapper.model.steps[0] = ("imputer", SimpleImputer())
+        joblib.dump(wrapper, bundle / "model.joblib")
+        manifest = json.loads((bundle / "manifest.json").read_text())
+        manifest["model.joblib"] = hashlib.sha256((bundle / "model.joblib").read_bytes()).hexdigest()
+        (bundle / "manifest.json").write_text(json.dumps(manifest))
+        client.log_artifacts(candidate.run_id, str(bundle), "bundle")
+    with caplog.at_level(logging.WARNING):
+        assert promote(NAME, params, client) is False
+    assert "fitted LogReg component" in caplog.text
     assert _champion(client) == champion

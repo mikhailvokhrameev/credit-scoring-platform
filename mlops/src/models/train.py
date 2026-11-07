@@ -300,6 +300,8 @@ def _run_training(
         # The base run keeps its metrics on the parent run (compare_models reads it there).
         final_run = contextlib.nullcontext() if base else mlflow.start_run(run_name="Final_Production", nested=True)
         with final_run:
+            from src.models.bundle import record_training_config
+            record_training_config(params)
             logger.info("Starting FINAL production training")
             mlflow.log_params({
                 "fn_cost": fn_cost, "fp_cost": fp_cost, "top_n": params["features"]["top_n"],
