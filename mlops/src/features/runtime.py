@@ -65,7 +65,13 @@ class SideTableTransformer:
         if self.encoder is None:
             return frame
         encoded = pd.DataFrame(
-            self.encoder.transform(frame[self.categories]), columns=self.encoded_columns, index=frame.index
+            (
+                np.empty((0, len(self.encoded_columns)))
+                if frame.empty
+                else self.encoder.transform(frame[self.categories])
+            ),
+            columns=self.encoded_columns,
+            index=frame.index,
         )
         return pd.concat([frame.drop(columns=self.categories), encoded], axis=1)
 
@@ -154,9 +160,7 @@ class FeatureBuilder:
             app.loc[list(client_ids)].reset_index(drop=True), self.history_features(tables)
         )
 
-    def transform_application(
-        self, application: pd.DataFrame, history_features: pd.DataFrame
-    ) -> pd.DataFrame:
+    def transform_application(self, application: pd.DataFrame, history_features: pd.DataFrame) -> pd.DataFrame:
         if not hasattr(self, "output_columns"):
             raise RuntimeError("FeatureBuilder is not fitted")
         missing = set(self.application_columns) - set(application.columns)

@@ -20,7 +20,7 @@ def aggregate_credit_card_features(cc_df: pd.DataFrame, cc_cat: list) -> pd.Data
     
     # Exclude non-numeric/identifier columns before computing general stats
     exclude_cols = ['SK_ID_CURR'] + cc_cat
-    num_cols = [c for c in cc_df.columns if c not in exclude_cols]
+    num_cols = [c for c in cc_df.columns if c not in exclude_cols and not c.startswith('SK_ID_')]
     
     # Define aggregation dictionary
     aggregations = {col: ['min', 'max', 'mean', 'sum', 'var'] for col in num_cols}

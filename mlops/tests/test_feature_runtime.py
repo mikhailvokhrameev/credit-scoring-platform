@@ -97,7 +97,8 @@ def test_history_and_application_names_cannot_overlap(tables):
         builder.transform_application(tables["application_test"], history)
 
 
-def test_all_tables_roundtrip_and_online_application(tables):
+@pytest.fixture
+def relational_tables(tables):
     def numeric(names):
         return pd.DataFrame({**{c: [1.0, 2.0] for c in names.split()}, "SK_ID_CURR": [1, 2]})
 
@@ -117,6 +118,15 @@ def test_all_tables_roundtrip_and_online_application(tables):
     )
     tables["POS_CASH_balance"] = numeric("MONTHS_BALANCE SK_DPD SK_DPD_DEF")
     tables["credit_card_balance"] = numeric("MONTHS_BALANCE AMT_BALANCE AMT_CREDIT_LIMIT_ACTUAL")
+    tables["credit_card_balance"]["SK_ID_PREV"] = [10001, 20002]
+    tables["previous_application"]["NAME_CONTRACT_STATUS"] = ["Approved", "Refused"]
+    tables["POS_CASH_balance"]["NAME_CONTRACT_STATUS"] = ["Active", "Completed"]
+    tables["credit_card_balance"]["NAME_CONTRACT_STATUS"] = ["Active", "Completed"]
+    return tables
+
+
+def test_all_tables_roundtrip_and_online_application(relational_tables):
+    tables = relational_tables
     builder = FeatureBuilder().fit(tables, np.array([1, 2]))
     expected = builder.transform(tables, np.array([3, 1]))
     restored = pickle.loads(pickle.dumps(builder))
@@ -124,3 +134,40 @@ def test_all_tables_roundtrip_and_online_application(tables):
     online = restored.transform_application(tables["application_test"], restored.history_features(tables))
     pd.testing.assert_frame_equal(expected.loc[[3]], online)
     assert pd.isna(online.loc[3, "BURO_AMT_CREDIT_SUM_MEAN"])
+
+
+def test_credit_card_identifiers_are_not_model_features(relational_tables):
+    from src.features.credit_card import build_credit_card_features
+
+    raw = relational_tables["credit_card_balance"].drop(columns="NAME_CONTRACT_STATUS")
+    aggregated = build_credit_card_features(raw, [])
+    assert not any("SK_ID_" in c for c in aggregated.columns)
+    builder = FeatureBuilder().fit(relational_tables, np.array([1, 2]))
+    result = builder.transform(relational_tables, np.array([1, 3]))
+    assert not any("SK_ID_" in c for c in result.columns)
+
+
+@pytest.mark.parametrize(
+    "empty_table",
+    [
+        None,
+        "bureau",
+        "bureau_balance",
+        "previous_application",
+        "installments_payments",
+        "POS_CASH_balance",
+        "credit_card_balance",
+    ],
+)
+def test_transform_schema_correct_empty_histories(relational_tables, empty_table):
+    builder = FeatureBuilder().fit(relational_tables, np.array([1, 2]))
+    empty = {
+        k: v.iloc[:0].copy() if not k.startswith("application") and empty_table in (None, k) else v
+        for k, v in relational_tables.items()
+    }
+    restored = pickle.loads(pickle.dumps(builder))
+    result = restored.transform(empty, np.array([3]))
+    assert list(result.columns) == builder.output_columns
+    history = [c for c in result if c.startswith(("BURO_", "PREV_", "INS_", "POS_", "CC_"))]
+    assert history
+    assert result[history].isna().all().all()
