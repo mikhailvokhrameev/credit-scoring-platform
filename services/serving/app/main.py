@@ -112,6 +112,9 @@ def create_app(registry=None, manifest_path=None, poll_seconds=None):
                         "registered_name": view.entry.registered_name,
                         "version": view.entry.version,
                     },
+                    "algorithm": type(view.bundle.wrapper).__name__,
+                    "status_at_release": "included",
+                    "trained_at": view.bundle.metadata["provenance"].get("trained_at"),
                     "run_id": view.entry.run_id,
                     "snapshot_id": view.entry.snapshot_id,
                     "feature_set_id": view.bundle.metadata["feature_set_id"],
@@ -188,6 +191,10 @@ def create_app(registry=None, manifest_path=None, poll_seconds=None):
             "application": clean(frame)[0],
             "money_unit": "Home Credit units",
             "override_fields": sorted((NUMERIC_FIELDS | CATEGORY_FIELDS) & set(frame)),
+            "categorical_options": {
+                key: sorted(view.bundle.builder.app_preprocessor.category_mappings.get(key, {}))
+                for key in sorted(CATEGORY_FIELDS & set(frame))
+            },
             "missing_policy": "Absent overrides preserve values; explicit null sets missing",
             "days_unit": "nonpositive raw days; UI years must be converted before submission",
         }

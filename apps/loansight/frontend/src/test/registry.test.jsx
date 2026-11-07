@@ -1,0 +1,283 @@
+import { vi, test, expect, beforeEach } from "vitest";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import Models from "../pages/Models";
+import Dashboard from "../pages/Dashboard";
+import { explanationData, modelKey } from "../registry";
+import ShapWaterfallChart from "../components/ShapWaterfallChart";
+import FeatureOverridePanel from "../components/FeatureOverridePanel";
+import { modelsAPI, clientsAPI, experimentsAPI } from "../api";
+vi.mock("../api", () => ({
+  modelsAPI: { getAll: vi.fn(), compare: vi.fn() },
+  clientsAPI: { getFeatures: vi.fn(), getPresets: vi.fn() },
+  experimentsAPI: { create: vi.fn(), getAll: vi.fn() },
+}));
+const ref = { registered_name: "credit-lgbm", version: "17" };
+const refB = { registered_name: "credit-logreg", version: "3" };
+const catalog = {
+  release_id: "release-1",
+  default: ref,
+  models: [ref, refB].map((model) => ({
+    model,
+    algorithm: "LightGBM",
+    trained_at: null,
+    status_at_release: "included",
+    snapshot_id: "snapshot-1",
+    feature_set_id: "features-1",
+    metrics: { final_oof_roc_auc: 0.78, holdout_roc_auc: 0.76 },
+  })),
+};
+const result = {
+  model: ref,
+  probability: 0.2,
+  threshold: 0.4,
+  risk_label: "Low",
+  snapshot_id: "snapshot-1",
+  run_id: "run-old",
+  feature_set_id: "features-1",
+  preprocessing_id: "prep-1",
+  overrides: {},
+  explanation: null,
+};
+const experiment = {
+  id: 1,
+  sk_id_curr: 41,
+  created_at: "2026-01-01",
+  experiment_type: "single",
+  results: [result],
+};
+beforeEach(() => {
+  vi.clearAllMocks();
+  modelsAPI.getAll.mockResolvedValue({ data: catalog });
+  clientsAPI.getFeatures.mockResolvedValue({
+    data: {
+      client_id: 41,
+      snapshot_id: "snapshot-1",
+      application: { AMT_CREDIT: 100, DAYS_BIRTH: -14600, FLAG_OWN_CAR: "Y" },
+      override_fields: ["AMT_CREDIT", "DAYS_BIRTH", "FLAG_OWN_CAR"],
+      categorical_options: { FLAG_OWN_CAR: ["Y", "N"] },
+    },
+  });
+  experimentsAPI.create.mockResolvedValue({ data: experiment });
+});
+test("catalog cards show exact version, evaluation partitions and no mutation actions", async () => {
+  render(<Models />);
+  expect(await screen.findByText(/credit-lgbm.*17/)).toBeInTheDocument();
+  expect(screen.getAllByText(/holdout_roc_auc/i).length).toBe(2);
+  expect(screen.getAllByText(/final_oof_roc_auc/i)).toHaveLength(2);
+  expect(screen.queryByText(/Add Model/)).toBeNull();
+  expect(screen.queryByText(/delete/i)).toBeNull();
+});
+test("runtime options preserve all controls and serialize null and raw negative days", async () => {
+  const onChange = vi.fn();
+  render(
+    <FeatureOverridePanel
+      features={{
+        numeric_features: { DAYS_BIRTH: -14600, AMT_CREDIT: 100 },
+        categorical_features: { FLAG_OWN_CAR: "Y" },
+        override_fields: ["DAYS_BIRTH", "AMT_CREDIT", "FLAG_OWN_CAR"],
+        categorical_options: { FLAG_OWN_CAR: ["Y", "N"] },
+      }}
+      onChange={onChange}
+    />,
+  );
+  expect(screen.getAllByRole("spinbutton")).toHaveLength(10);
+  expect(screen.getAllByRole("combobox")).toHaveLength(5);
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Age (years)" }), {
+    target: { value: "41" },
+  });
+  await waitFor(() =>
+    expect(onChange).toHaveBeenLastCalledWith({ DAYS_BIRTH: -14965 }, {}),
+  );
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Loan Amount" }), {
+    target: { value: "" },
+  });
+  await waitFor(() =>
+    expect(onChange).toHaveBeenLastCalledWith(
+      { DAYS_BIRTH: -14965, AMT_CREDIT: null },
+      {},
+    ),
+  );
+  expect(screen.getByRole("option", { name: "N" })).toBeInTheDocument();
+});
+test("prediction submits exact default and pinned snapshot; serving failure remains visible", async () => {
+  experimentsAPI.create.mockRejectedValue({
+    response: { status: 409, data: { detail: "Snapshot is unavailable" } },
+  });
+  render(<Dashboard />);
+  fireEvent.change(screen.getByPlaceholderText("e.g. 100042"), {
+    target: { value: "41" },
+  });
+  await screen.findByText("Manual Override");
+  fireEvent.click(screen.getByText("Get Assessment"));
+  await waitFor(() =>
+    expect(experimentsAPI.create).toHaveBeenCalledWith({
+      sk_id_curr: 41,
+      model: ref,
+      snapshot_id: "snapshot-1",
+      overrides: {},
+      explain: true,
+    }),
+  );
+  expect(
+    await screen.findByText("Snapshot is unavailable"),
+  ).toBeInTheDocument();
+});
+test("history uses saved exact version even when current catalog changes", async () => {
+  experimentsAPI.getAll.mockResolvedValue({ data: [experiment] });
+  render(<Dashboard />);
+  fireEvent.click(screen.getByText("Experiments Log"));
+  expect(await screen.findByText("credit-lgbm v17")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("credit-lgbm v17"));
+  expect(await screen.findByText(/run-old/)).toBeInTheDocument();
+});
+test("comparison uses exact refs and a single common snapshot and overrides", async () => {
+  modelsAPI.compare.mockResolvedValue({
+    data: {
+      ...experiment,
+      experiment_type: "compare",
+      results: [result, { ...result, model: refB }],
+    },
+  });
+  render(<Dashboard />);
+  fireEvent.change(screen.getByPlaceholderText("e.g. 100042"), {
+    target: { value: "41" },
+  });
+  await screen.findByText("Manual Override");
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByText("Compare Models"));
+  await waitFor(() =>
+    expect(modelsAPI.compare).toHaveBeenCalledWith({
+      sk_id_curr: 41,
+      model_a: ref,
+      model_b: refB,
+      snapshot_id: "snapshot-1",
+      overrides: {},
+      explain: true,
+    }),
+  );
+  expect(await screen.findByText("Model Comparison")).toBeInTheDocument();
+});
+
+test("selecting another exact version loads its snapshot and submits that version", async () => {
+  render(<Dashboard />);
+  await screen.findByRole("option", { name: /credit-logreg v3/ });
+  fireEvent.change(screen.getByRole("combobox"), {
+    target: { value: JSON.stringify(refB) },
+  });
+  fireEvent.change(screen.getByPlaceholderText("e.g. 100042"), {
+    target: { value: "41" },
+  });
+  await screen.findByText("Manual Override");
+  fireEvent.click(screen.getByText("Get Assessment"));
+  await waitFor(() =>
+    expect(experimentsAPI.create).toHaveBeenCalledWith(
+      expect.objectContaining({ model: refB, snapshot_id: "snapshot-1" }),
+    ),
+  );
+});
+test("categorical missing is sent as explicit null and unavailable controls stay visible", async () => {
+  const onChange = vi.fn();
+  render(
+    <FeatureOverridePanel
+      features={{
+        numeric_features: {},
+        categorical_features: { FLAG_OWN_CAR: "Y" },
+        override_fields: ["FLAG_OWN_CAR"],
+        categorical_options: { FLAG_OWN_CAR: ["Y", "N"] },
+      }}
+      onChange={onChange}
+    />,
+  );
+  fireEvent.change(screen.getByRole("combobox", { name: "Owns a Car" }), {
+    target: { value: "" },
+  });
+  await waitFor(() =>
+    expect(onChange).toHaveBeenLastCalledWith({}, { FLAG_OWN_CAR: null }),
+  );
+  expect(
+    screen.getByRole("spinbutton", { name: "External Score 3" }),
+  ).toBeDisabled();
+});
+test("SHAP visibly labels probability units supplied by serving", () => {
+  render(
+    <ShapWaterfallChart
+      shapValues={{
+        expected_value: 0.2,
+        features: { AMT_CREDIT: 0.1 },
+        other_sum: 0,
+        n_other: 0,
+        output_space: "probability",
+      }}
+    />,
+  );
+  expect(screen.getByText(/probability units/)).toBeInTheDocument();
+});
+
+test("small numeric override changes are never silently dropped", async () => {
+  const onChange = vi.fn();
+  render(
+    <FeatureOverridePanel
+      features={{
+        numeric_features: { EXT_SOURCE_1: 0.5 },
+        categorical_features: {},
+        override_fields: ["EXT_SOURCE_1"],
+        categorical_options: {},
+      }}
+      onChange={onChange}
+    />,
+  );
+  fireEvent.change(
+    screen.getByRole("spinbutton", { name: "External Score 1" }),
+    { target: { value: "0.5001" } },
+  );
+  await waitFor(() =>
+    expect(onChange).toHaveBeenLastCalledWith({ EXT_SOURCE_1: 0.5001 }, {}),
+  );
+});
+
+test("resetting overrides does not submit the prediction form", async () => {
+  const submit = vi.fn((e) => e.preventDefault());
+  render(
+    <form onSubmit={submit}>
+      <FeatureOverridePanel
+        features={{
+          numeric_features: { AMT_CREDIT: 100 },
+          categorical_features: {},
+          override_fields: ["AMT_CREDIT"],
+          categorical_options: {},
+        }}
+        onChange={() => {}}
+      />
+    </form>,
+  );
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Loan Amount" }), {
+    target: { value: "200" },
+  });
+  fireEvent.click(await screen.findByText("↺ Reset all changes"));
+  expect(submit).not.toHaveBeenCalled();
+  expect(screen.getByRole("spinbutton", { name: "Loan Amount" })).toHaveValue(
+    100,
+  );
+});
+
+test("SHAP chart groups remaining features without losing contribution sum", () => {
+  const names = Array.from({ length: 300 }, (_, i) => `feature_${i}`);
+  const data = explanationData({
+    base_value: -1,
+    output_space: "log_odds",
+    feature_names: names,
+    contributions: names.map((_, i) => i / 10000),
+  });
+  expect(Object.keys(data.features)).toHaveLength(10);
+  expect(data.n_other).toBe(290);
+  expect(
+    Object.values(data.features).reduce((a, b) => a + b, 0) + data.other_sum,
+  ).toBeCloseTo(4.485, 10);
+  expect(data.output_space).toBe("log_odds");
+});
+
+test("exact model identity is independent of JSON key order", () => {
+  expect(modelKey({ version: "17", registered_name: "credit-lgbm" })).toBe(
+    modelKey({ registered_name: "credit-lgbm", version: "17" }),
+  );
+});

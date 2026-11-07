@@ -91,6 +91,9 @@ class HealthResponse(ClosedModel):
 
 
 class CatalogModel(ClosedModel):
+    algorithm: str
+    status_at_release: str
+    trained_at: str | None
     model: ModelRef
     run_id: str
     snapshot_id: str
@@ -126,5 +129,6 @@ class ClientResponse(ClientSummary):
     application: dict[str, Any]
     money_unit: str
     override_fields: list[str]
+    categorical_options: dict[str, list[str]]
     missing_policy: str
     days_unit: str

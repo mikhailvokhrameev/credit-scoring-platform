@@ -1,5 +1,6 @@
 import hashlib
 import json
+from datetime import datetime
 from pathlib import Path
 
 import joblib
@@ -59,6 +60,9 @@ def test_wrapper_roundtrip(name, source, tmp_path, tables):
     np.testing.assert_allclose(wrapper.predict_proba(X), restored.predict_proba(X), rtol=1e-7, atol=1e-8)
     (np.testing.assert_allclose(wrapper.predict_proba(X), restored.predict_proba(X[X.columns[::-1]])),)
     assert metadata["provenance"]["run_id"] == run_id
+    assert datetime.fromisoformat(metadata["provenance"]["trained_at"]).timestamp() == pytest.approx(
+        mlflow.get_run(run_id).info.end_time / 1000
+    )
     assert metadata["metrics"] and metadata["thresholds"]
     # Existing output paths must be refreshed rather than skipped.
     export_bundle(run_id, out, {**load_params(), "mlflow": {"tracking_uri": mlflow.get_tracking_uri()}})

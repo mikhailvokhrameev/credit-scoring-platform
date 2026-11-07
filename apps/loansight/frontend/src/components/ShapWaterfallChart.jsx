@@ -1,13 +1,29 @@
 import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, Cell,
-  ReferenceLine, ResponsiveContainer, Label,
-} from 'recharts';
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Cell,
+  ReferenceLine,
+  ResponsiveContainer,
+  Label,
+} from "recharts";
 
-const SKELETON_WIDTHS = ['72%', '88%', '65%', '95%', '58%', '80%', '70%', '90%'];
+const SKELETON_WIDTHS = [
+  "72%",
+  "88%",
+  "65%",
+  "95%",
+  "58%",
+  "80%",
+  "70%",
+  "90%",
+];
 
 const formatFeatureName = (name) => {
-  const readable = name.replace(/_/g, ' ');
-  return readable.length > 25 ? readable.slice(0, 24) + '…' : readable;
+  const readable = name.replace(/_/g, " ");
+  return readable.length > 25 ? readable.slice(0, 24) + "…" : readable;
 };
 
 /**
@@ -29,14 +45,26 @@ const formatFeatureName = (name) => {
  * we shift every spacer value by  offset = -minEdge  so the leftmost bar starts at 0.
  * The x-axis tick formatter subtracts the offset to show original log-odds values.
  */
-const buildWaterfallRows = ({ expected_value, features, other_sum, n_other }) => {
+const buildWaterfallRows = ({
+  expected_value,
+  features,
+  other_sum,
+  n_other,
+}) => {
   // Ascending by |value|: smallest contributor first → ends up at the bottom of chart
-  const sortedAsc = Object.entries(features).sort(([, a], [, b]) => Math.abs(a) - Math.abs(b));
+  const sortedAsc = Object.entries(features).sort(
+    ([, a], [, b]) => Math.abs(a) - Math.abs(b),
+  );
 
   const items = [];
 
   if (n_other > 0 && other_sum !== 0) {
-    items.push({ name: `${n_other} other features`, label: `${n_other} other features`, value: other_sum, isOther: true });
+    items.push({
+      name: `${n_other} other features`,
+      label: `${n_other} other features`,
+      value: other_sum,
+      isOther: true,
+    });
   }
 
   for (const [name, value] of sortedAsc) {
@@ -55,14 +83,17 @@ const buildWaterfallRows = ({ expected_value, features, other_sum, n_other }) =>
   const finalValue = running;
 
   // Compute shift so all bar edges are non-negative (eliminates dead space)
-  const allEdges = rowsBottomFirst.flatMap(r => [r.spacer, r.spacer + r.barWidth]);
+  const allEdges = rowsBottomFirst.flatMap((r) => [
+    r.spacer,
+    r.spacer + r.barWidth,
+  ]);
   allEdges.push(expected_value, finalValue);
   const minEdge = Math.min(...allEdges);
   const maxEdge = Math.max(...allEdges);
   const offset = -minEdge; // spacerShifted = spacer + offset ≥ 0 for all rows
 
   // Reverse: largest contributor moves to row 0 (top of chart)
-  const rows = [...rowsBottomFirst].reverse().map(r => ({
+  const rows = [...rowsBottomFirst].reverse().map((r) => ({
     ...r,
     spacerShifted: r.spacer + offset,
   }));
@@ -72,22 +103,39 @@ const buildWaterfallRows = ({ expected_value, features, other_sum, n_other }) =>
 
 const CustomTooltip = ({ active, payload }) => {
   if (!active || !payload?.length) return null;
-  const row = (payload.find(p => p.dataKey === 'barWidth') ?? payload[0])?.payload;
+  const row = (payload.find((p) => p.dataKey === "barWidth") ?? payload[0])
+    ?.payload;
   if (!row) return null;
-  const sign = row.value >= 0 ? '+' : '';
+  const sign = row.value >= 0 ? "+" : "";
   return (
-    <div style={{
-      background: 'var(--card-bg)',
-      border: '1px solid var(--border-color)',
-      padding: '8px 12px',
-      borderRadius: 8,
-      maxWidth: 300,
-    }}>
-      <p style={{ color: 'var(--text-muted)', fontSize: 11, marginBottom: 4, wordBreak: 'break-word' }}>
+    <div
+      style={{
+        background: "var(--card-bg)",
+        border: "1px solid var(--border-color)",
+        padding: "8px 12px",
+        borderRadius: 8,
+        maxWidth: 300,
+      }}
+    >
+      <p
+        style={{
+          color: "var(--text-muted)",
+          fontSize: 11,
+          marginBottom: 4,
+          wordBreak: "break-word",
+        }}
+      >
         {row.name}
       </p>
-      <p style={{ color: row.value >= 0 ? '#fd1158' : '#408efc', fontSize: 13, fontWeight: 600 }}>
-        {sign}{row.value.toFixed(4)}
+      <p
+        style={{
+          color: row.value >= 0 ? "#fd1158" : "#408efc",
+          fontSize: 13,
+          fontWeight: 600,
+        }}
+      >
+        {sign}
+        {row.value.toFixed(4)}
       </p>
     </div>
   );
@@ -101,7 +149,10 @@ export default function ShapWaterfallChart({ shapValues, loading }) {
         {SKELETON_WIDTHS.map((w, i) => (
           <div key={i} className="flex items-center gap-2 mb-2">
             <div className="h-3 bg-border rounded animate-pulse w-36 shrink-0" />
-            <div className="h-5 bg-border rounded animate-pulse" style={{ width: w }} />
+            <div
+              className="h-5 bg-border rounded animate-pulse"
+              style={{ width: w }}
+            />
           </div>
         ))}
       </div>
@@ -110,8 +161,8 @@ export default function ShapWaterfallChart({ shapValues, loading }) {
 
   if (
     !shapValues ||
-    typeof shapValues !== 'object' ||
-    !('expected_value' in shapValues) ||
+    typeof shapValues !== "object" ||
+    !("expected_value" in shapValues) ||
     !shapValues.features ||
     Object.keys(shapValues.features).length === 0
   ) {
@@ -119,7 +170,8 @@ export default function ShapWaterfallChart({ shapValues, loading }) {
   }
 
   const { expected_value } = shapValues;
-  const { rows, finalValue, offset, minEdge, maxEdge } = buildWaterfallRows(shapValues);
+  const { rows, finalValue, offset, minEdge, maxEdge } =
+    buildWaterfallRows(shapValues);
 
   const range = maxEdge - minEdge;
   const pad = Math.max(range * 0.04, 0.02);
@@ -133,7 +185,11 @@ export default function ShapWaterfallChart({ shapValues, loading }) {
   return (
     <div className="mt-6 text-left">
       <h3 className="text-sm font-semibold text-main mb-2">
-        Model's prediction explanation
+        Model's prediction explanation (
+        {shapValues.output_space === "probability"
+          ? "probability units"
+          : "log odds"}
+        )
       </h3>
 
       <ResponsiveContainer width="100%" height={chartHeight}>
@@ -146,16 +202,16 @@ export default function ShapWaterfallChart({ shapValues, loading }) {
           <XAxis
             type="number"
             domain={domain}
-            tick={{ fontSize: 10, fill: 'var(--text-muted)' }}
+            tick={{ fontSize: 10, fill: "var(--text-muted)" }}
             axisLine={false}
             tickLine={false}
-            tickFormatter={v => (v - offset).toFixed(2)}
+            tickFormatter={(v) => (v - offset).toFixed(2)}
           />
           <YAxis
             type="category"
             dataKey="label"
             width={178}
-            tick={{ fontSize: 10, fill: 'var(--text-main)' }}
+            tick={{ fontSize: 10, fill: "var(--text-main)" }}
             axisLine={false}
             tickLine={false}
           />
@@ -188,17 +244,31 @@ export default function ShapWaterfallChart({ shapValues, loading }) {
             />
           </ReferenceLine>
 
-          <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(128,128,128,0.06)' }} />
+          <Tooltip
+            content={<CustomTooltip />}
+            cursor={{ fill: "rgba(128,128,128,0.06)" }}
+          />
 
           {/* Transparent spacer — positions each colored bar at the correct x offset */}
-          <Bar dataKey="spacerShifted" stackId="wf" fill="transparent" isAnimationActive={false} />
+          <Bar
+            dataKey="spacerShifted"
+            stackId="wf"
+            fill="transparent"
+            isAnimationActive={false}
+          />
 
           {/* Colored contribution bar */}
-          <Bar dataKey="barWidth" stackId="wf" maxBarSize={20} radius={[0, 3, 3, 0]} isAnimationActive={false}>
+          <Bar
+            dataKey="barWidth"
+            stackId="wf"
+            maxBarSize={20}
+            radius={[0, 3, 3, 0]}
+            isAnimationActive={false}
+          >
             {rows.map((row, i) => (
               <Cell
                 key={i}
-                fill={row.value >= 0 ? '#fd1158' : '#408efc'}
+                fill={row.value >= 0 ? "#fd1158" : "#408efc"}
                 fillOpacity={row.isOther ? 0.55 : 1}
               />
             ))}
@@ -208,10 +278,12 @@ export default function ShapWaterfallChart({ shapValues, loading }) {
 
       <div className="flex items-center gap-4 mt-2">
         <span className="flex items-center gap-1.5 text-[11px] text-muted">
-          <span className="inline-block w-3 h-3 rounded-sm bg-[#fd1158]" /> increases the risk
+          <span className="inline-block w-3 h-3 rounded-sm bg-[#fd1158]" />{" "}
+          increases the risk
         </span>
         <span className="flex items-center gap-1.5 text-[11px] text-muted">
-          <span className="inline-block w-3 h-3 rounded-sm bg-[#408efc]" /> decreases the risk
+          <span className="inline-block w-3 h-3 rounded-sm bg-[#408efc]" />{" "}
+          decreases the risk
         </span>
       </div>
     </div>

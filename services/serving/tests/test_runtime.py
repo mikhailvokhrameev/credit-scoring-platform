@@ -368,3 +368,14 @@ def test_release_path_escape_rejected_before_joblib(
     monkeypatch.setattr(joblib, "load", forbidden)
     with pytest.raises(ValueError, match="path|directory"):
         Registry().reload(path)
+
+
+def test_ui_runtime_metadata(registry):
+    with TestClient(create_app(registry)) as client:
+        catalog = client.get('/v1/models').json()
+        assert catalog['models'][0]['algorithm']
+        assert catalog['models'][0]['status_at_release'] == 'included'
+        assert 'trained_at' in catalog['models'][0]
+        row = client.get('/v1/clients/41').json()
+        assert row['categorical_options']['FLAG_OWN_CAR'] == ['N', 'Y']
+        assert set(row['categorical_options']) <= set(row['override_fields'])

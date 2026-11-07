@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 
 import joblib
@@ -212,6 +213,10 @@ def export_bundle(run_id: str, output_dir: Path, params: dict) -> Path:
         "thresholds": _read(output_dir / "thresholds.json"),
         "provenance": {
             "run_id": run_id,
+            "trained_at": (
+                datetime.fromtimestamp(run.info.end_time / 1000, timezone.utc).isoformat()
+                if run.info.end_time else None
+            ),
             "experiment_id": run.info.experiment_id,
             "training_params": dict(run.data.params),
             "config": config,

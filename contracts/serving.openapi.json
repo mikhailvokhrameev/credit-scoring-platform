@@ -4,6 +4,10 @@
       "CatalogModel": {
         "additionalProperties": false,
         "properties": {
+          "algorithm": {
+            "title": "Algorithm",
+            "type": "string"
+          },
           "data_version": {
             "title": "Data Version",
             "type": "string"
@@ -41,15 +45,33 @@
             "title": "Snapshot Id",
             "type": "string"
           },
+          "status_at_release": {
+            "title": "Status At Release",
+            "type": "string"
+          },
           "thresholds": {
             "additionalProperties": {
               "type": "number"
             },
             "title": "Thresholds",
             "type": "object"
+          },
+          "trained_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trained At"
           }
         },
         "required": [
+          "algorithm",
+          "status_at_release",
+          "trained_at",
           "model",
           "run_id",
           "snapshot_id",
@@ -96,6 +118,16 @@
             "title": "Application",
             "type": "object"
           },
+          "categorical_options": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Categorical Options",
+            "type": "object"
+          },
           "client_id": {
             "title": "Client Id",
             "type": "integer"
@@ -130,6 +162,7 @@
           "application",
           "money_unit",
           "override_fields",
+          "categorical_options",
           "missing_policy",
           "days_unit"
         ],
