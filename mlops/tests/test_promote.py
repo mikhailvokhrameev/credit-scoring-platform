@@ -1,14 +1,24 @@
+import json
 import logging
+import math
 import sys
+import tempfile
+from pathlib import Path
 
+import joblib
 import mlflow
+import numpy as np
 import pytest
 from mlflow.exceptions import MlflowException
 from mlflow.protos.databricks_pb2 import INTERNAL_ERROR
 from mlflow.tracking import MlflowClient
 
+from src.features.runtime import FeatureBuilder
 from src.models import promote as promote_module
+from src.models.bundle import export_bundle
+from src.models.logreg_model import LogRegModel
 from src.models.promote import promote
+from tests.test_feature_runtime import tables
 
 NAME = "credit_scoring_xgb"
 PARAMS = {
@@ -37,6 +47,24 @@ def _register(client: MlflowClient, auc: float, min_di: float | None, alias: str
         metrics["holdout_fairness_min_di"] = min_di
     with mlflow.start_run() as run:
         mlflow.log_metrics(metrics)
+        if metrics and all(math.isfinite(v) for v in metrics.values()):
+            with tempfile.TemporaryDirectory() as temporary:
+                state = Path(temporary) / "state"
+                state.mkdir()
+                inputs = tables.__wrapped__()
+                builder = FeatureBuilder(base=True).fit(inputs, np.array([1, 2]))
+                X = builder.transform(inputs, np.array([1, 2])).iloc[:, :2].astype(float)
+                wrapper = LogRegModel().fit(X, np.array([0, 1]))
+                joblib.dump(builder, state / "feature_builder.joblib")
+                joblib.dump(wrapper, state / "model.joblib")
+                (state / "selected_features.json").write_text(json.dumps(list(X.columns)))
+                (state / "preparation_fingerprint.txt").write_text("fixture")
+                X.to_parquet(state / "shap_background.parquet")
+                mlflow.log_artifacts(str(state), "inference_state")
+                mlflow.log_dict({"best_business_threshold": 0.5}, "inference/thresholds.json")
+                export_bundle(
+                    run.info.run_id, Path(temporary) / "bundle", {"mlflow": {"tracking_uri": mlflow.get_tracking_uri()}}
+                )
     try:
         client.create_registered_model(NAME)
     except mlflow.exceptions.MlflowException:
@@ -168,3 +196,15 @@ def test_cli_base_uses_base_registered_name(client, params, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["promote", "--model", "lgbm", "--base"])
     promote_module.main()
     assert seen["name"] == "credit_scoring_lgbm_base"
+
+
+def test_invalid_bundle_preserves_champion(client, params):
+    champion = _register(client, 0.75, 0.9, "champion")
+    _register(client, 0.80, 0.9, "challenger")
+    challenger = client.get_model_version_by_alias(NAME, "challenger")
+    with tempfile.TemporaryDirectory() as temporary:
+        broken = Path(temporary) / "thresholds.json"
+        broken.write_text("{}")
+        client.log_artifact(challenger.run_id, str(broken), "bundle")
+    assert promote(NAME, params, client) is False
+    assert _champion(client) == champion

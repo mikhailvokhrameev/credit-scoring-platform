@@ -387,7 +387,15 @@ def _run_training(
             joblib.dump(final_model, model_path)
             (model_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
             mlflow.log_artifact(str(model_path), artifact_path="model_backup")
-            mlflow.log_artifacts(str(model_dir), artifact_path="bundle")
+            # Background uses training rows only; preserve order and dtypes.
+            X.sample(min(params["explainability"]["background_samples"], len(X)), random_state=seed).to_parquet(
+                model_dir / "shap_background.parquet"
+            )
+            mlflow.log_metrics(metrics)
+            from src.models.bundle import REQUIRED, export_bundle
+            for name in REQUIRED[:5]:
+                mlflow.log_artifact(str(model_dir / name), artifact_path="inference_state")
+            export_bundle(mlflow.active_run().info.run_id, model_dir / "bundle", params)
 
             logger.info(f"The pipeline for {model_name}{suffix} is successfully completed!")
     return metrics

@@ -30,3 +30,6 @@ fairness:
 gate:
   auc_epsilon: 0.005
   fixture_auc_min: 0.70
+
+explainability:
+  background_samples: 100

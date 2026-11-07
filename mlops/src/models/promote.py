@@ -3,6 +3,7 @@ import argparse
 import logging
 import math
 import sys
+import tempfile
 from pathlib import Path
 
 from mlflow.exceptions import MlflowException
@@ -79,6 +80,21 @@ def promote(registered_name: str, params: dict, client: MlflowClient | None = No
                 f"{champion_auc:.4f} by more than gate.auc_epsilon={epsilon}"
             )
             return False
+
+    # Validate the exact run associated with the candidate registry version.
+    from src.models.bundle import validate_bundle
+    try:
+        with tempfile.TemporaryDirectory() as temporary:
+            bundle = client.download_artifacts(challenger.run_id, "bundle", temporary)
+            metadata = validate_bundle(Path(bundle))
+            if metadata["provenance"]["run_id"] != challenger.run_id:
+                raise ValueError("Bundle belongs to a different run")
+            for metric in (AUC_METRIC, DI_METRIC):
+                if metadata["metrics"].get(metric) != client.get_run(challenger.run_id).data.metrics.get(metric):
+                    raise ValueError(f"Bundle metric mismatch: {metric}")
+    except Exception as exc:
+        logger.warning("Not promoting: invalid inference bundle: %s", exc)
+        return False
 
     client.set_registered_model_alias(registered_name, CHAMPION_ALIAS, challenger.version)
     logger.info(
