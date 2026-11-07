@@ -1,14 +1,11 @@
 import json
 
-import mlflow
 import numpy as np
 import pandas as pd
-import pytest
 
-from src.config import load_params
 from src.data.preprocessor import ApplicationPreprocessor, PassThroughPreprocessor, process_side_table
 from src.data.split import load_ids, make_holdout_ids, save_ids
-from src.features.pipeline import FeatureEngineeringPipeline, select_features_ridge, write_feature_sets
+from src.features.pipeline import select_features_ridge
 from tests.conftest import features
 
 
@@ -61,26 +58,6 @@ def test_ridge_selection_returns_sorted_importance(synth):
     assert set(cols) == set(importance["feature"].head(5))
 
 
-def test_excluded_features_not_selected(tmp_path, synth):
-    hold = make_holdout_ids(synth.SK_ID_CURR, synth.TARGET, 0.2, 42)
-    is_hold = synth.SK_ID_CURR.isin(hold)
-    train, holdout = synth[~is_hold], synth[is_hold]
-    test = synth.drop(columns="TARGET").head(20)
-    selected = write_feature_sets(
-        tmp_path, train, holdout, test,
-        selected=["EXT_SOURCE_1", "CODE_GENDER", "AMT_CREDIT"],
-        exclude=["CODE_GENDER"], protected=["CODE_GENDER", "DAYS_BIRTH"],
-    )
-    assert selected == ["EXT_SOURCE_1", "AMT_CREDIT"]
-    assert json.loads((tmp_path / "selected_features.json").read_text()) == selected
-    for name in ("train", "holdout", "test"):
-        cols = pd.read_parquet(tmp_path / f"{name}_features.parquet").columns
-        assert "CODE_GENDER" in cols and "DAYS_BIRTH" in cols
-        assert set(selected) <= set(cols)
-    assert "TARGET" not in pd.read_parquet(tmp_path / "test_features.parquet").columns
-    assert "TARGET" in pd.read_parquet(tmp_path / "holdout_features.parquet").columns
-
-
 def test_label_encoder_missing_is_consistent_between_fit_and_rest():
     fit = pd.DataFrame({"C": ["x", np.nan, "y", np.nan]})
     rest = pd.DataFrame({"C": [np.nan, "x", "z"]})
@@ -97,30 +74,3 @@ def test_label_encoder_missing_only_in_rest_is_unknown():
     rest = pd.DataFrame({"C": [np.nan]})
     _, r = ApplicationPreprocessor().fit_transform_categorical(fit, rest)
     assert r["C"].iloc[0] == 2
-
-
-def _pipeline_without_data(tmp_path) -> FeatureEngineeringPipeline:
-    pipe = FeatureEngineeringPipeline.__new__(FeatureEngineeringPipeline)
-    pipe.params = load_params()
-    pipe.output_dir = tmp_path
-    return pipe
-
-
-def test_pipeline_ridge_selection_uses_only_fit_ids(tmp_path, synth):
-    pipe = _pipeline_without_data(tmp_path)
-    hold = make_holdout_ids(synth.SK_ID_CURR, synth.TARGET, 0.2, 42)
-    fit_ids = np.setdiff1d(synth.SK_ID_CURR.to_numpy(), hold)
-    poisoned = synth.copy()
-    poisoned.loc[poisoned.SK_ID_CURR.isin(hold), "NOISE_0"] = poisoned.TARGET * 100
-    with mlflow.start_run():
-        clean = pipe._select_features_ridge(synth, fit_ids, top_n=5)
-        dirty = pipe._select_features_ridge(poisoned, fit_ids, top_n=5)
-    assert dirty == clean
-    assert "CODE_GENDER" not in clean  # features.exclude never competes for a slot
-
-
-def test_write_feature_sets_requires_protected_columns(tmp_path, synth):
-    train = synth.drop(columns="DAYS_BIRTH")
-    with pytest.raises(ValueError, match="DAYS_BIRTH"):
-        write_feature_sets(tmp_path, train, synth, synth.drop(columns="TARGET"),
-                           selected=["EXT_SOURCE_1"], exclude=[], protected=["DAYS_BIRTH"])

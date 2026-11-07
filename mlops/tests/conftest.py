@@ -87,23 +87,38 @@ def synthetic_data_dir(tmp_path: Path) -> Path:
     test = synthetic_df(n=200, seed=1).drop(columns="TARGET")
     test["SK_ID_CURR"] += 1_000_000  # ids must not collide with train/holdout
 
+    for frame in (train, holdout, test):
+        for col in ('AMT_ANNUITY', 'AMT_INCOME_TOTAL', 'AMT_GOODS_PRICE'):
+            frame[col] = 100.0
+        for col in ('DAYS_EMPLOYED', 'OWN_CAR_AGE', 'DAYS_LAST_PHONE_CHANGE'):
+            frame[col] = 1.0
+
     processed = tmp_path / "processed"
     processed.mkdir()
     train.to_parquet(processed / "train_features.parquet", index=False)
     holdout.to_parquet(processed / "holdout_features.parquet", index=False)
     test.to_parquet(processed / "test_features.parquet", index=False)
 
-    excluded = set(NON_FEATURE_COLUMNS) | set(PROTECTED_COLUMNS)
-    selected = [c for c in train.columns if c not in excluded]
-    (processed / "selected_features.json").write_text(json.dumps(selected))
+    import joblib
+
+    from tests.test_feature_runtime import relational_tables
+    tables = {'application_train': pd.concat([train, holdout]), 'application_test': test}
+    tables = relational_tables.__wrapped__(tables)
+    # Repeat tiny histories for every application client so each fold can fit its vocabulary.
+    for name in list(tables):
+        if name.startswith('application') or name == 'bureau_balance':
+            continue
+        row = tables[name].iloc[[0]]
+        tables[name] = pd.concat([row] * len(full), ignore_index=True)
+        tables[name]['SK_ID_CURR'] = full.SK_ID_CURR.to_numpy()
+        if name == 'bureau':
+            tables[name]['SK_ID_BUREAU'] = full.SK_ID_CURR.to_numpy()
+    tables['bureau_balance'] = pd.DataFrame({
+        'SK_ID_BUREAU': full.SK_ID_CURR.to_numpy(), 'MONTHS_BALANCE': -1, 'STATUS': '0',
+    })
+    joblib.dump(tables, processed / 'tables.joblib')
     (processed / "holdout_ids.json").write_text(
         json.dumps([int(i) for i in holdout["SK_ID_CURR"]])
-    )
-
-    filled = train[selected].fillna(train[selected].median())
-    importance = filled.corrwith(train["TARGET"]).abs().sort_values(ascending=False)
-    importance.rename_axis("feature").rename("importance").reset_index().to_csv(
-        processed / "feature_importance.csv", index=False
     )
     return tmp_path
 

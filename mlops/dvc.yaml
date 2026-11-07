@@ -33,8 +33,7 @@ stages:
       - data/processed/train_features.parquet
       - data/processed/holdout_features.parquet
       - data/processed/test_features.parquet
-      - data/processed/selected_features.json
-      - data/processed/feature_importance.csv
+      - data/processed/tables.joblib
 
   features_base:
     cmd: python -m src.features.pipeline_base
@@ -61,8 +60,9 @@ stages:
         - data/processed/train_features.parquet
         - data/processed/holdout_features.parquet
         - data/processed/test_features.parquet
-        - data/processed/selected_features.json
-        - data/processed/feature_importance.csv
+        - data/processed/tables.joblib
+        - src/features
+        - src/data
         - data/processed/holdout_ids.json
         - src/models
         - src/evaluation
@@ -70,6 +70,7 @@ stages:
         - src/config.py
       params:
         - seed
+        - features
         - cv
         - hpo
         - train
@@ -79,6 +80,10 @@ stages:
         - fairness
       outs:
         - artifacts/${item}_model/model.joblib
+        - artifacts/${item}_model/feature_builder.joblib
+        - artifacts/${item}_model/selected_features.json
+        - artifacts/${item}_model/feature_importance.csv
+        - artifacts/${item}_model/preparation_fingerprint.txt
       metrics:
         - artifacts/${item}_model/metrics.json:
             cache: false

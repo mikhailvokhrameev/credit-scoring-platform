@@ -51,7 +51,9 @@ class OptunaHPOTuner:
             sampler=TPESampler(seed=seed),
         )
 
-    def optimize(self, X: pd.DataFrame, y: pd.Series, n_trials: int, timeout: int, cv_kwargs: dict) -> dict:
+    def optimize(
+        self, X: pd.DataFrame, y: pd.Series, n_trials: int, timeout: int, cv_kwargs: dict, prepared_folds=None
+    ) -> dict:
         """
         Executes the optimization loop and returns the best params (usable directly as model params).
 
@@ -65,6 +67,8 @@ class OptunaHPOTuner:
         Raises:
             RuntimeError: if no trial completed.
         """
+        if prepared_folds is not None:
+            cv_kwargs = dict(cv_kwargs, prepared_folds=prepared_folds)
         logger.info(f"Starting HPO for {self.model_class.__name__}. Study: {self.study_name}")
 
         def objective(trial):

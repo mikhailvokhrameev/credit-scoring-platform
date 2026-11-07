@@ -84,7 +84,7 @@ def test_training_logs_psi_and_report(synthetic_data_dir, tmp_path):
 def test_training_flags_drift_alert_without_failing(synthetic_data_dir, tmp_path, caplog):
     path = synthetic_data_dir / "processed/test_features.parquet"
     test = pd.read_parquet(path)
-    selected = json.loads((synthetic_data_dir / "processed/selected_features.json").read_text())
+    selected = [c for c in test.select_dtypes(include="number") if c not in ("SK_ID_CURR", "CODE_GENDER")]
     test[selected] = test[selected] + 100.0
     test.to_parquet(path, index=False)
 
@@ -109,7 +109,7 @@ def test_training_requires_test_features(synthetic_data_dir, tmp_path):
 def test_training_rejects_test_missing_selected_feature(synthetic_data_dir, tmp_path):
     path = synthetic_data_dir / "processed/test_features.parquet"
     test = pd.read_parquet(path)
-    selected = json.loads((synthetic_data_dir / "processed/selected_features.json").read_text())
+    selected = [c for c in test.select_dtypes(include="number") if c not in ("SK_ID_CURR", "CODE_GENDER")]
     test.drop(columns=selected[0]).to_parquet(path, index=False)
     with pytest.raises(ValueError, match=selected[0]):
         run_training("logreg", _params(tmp_path), data_dir=synthetic_data_dir,
@@ -118,10 +118,10 @@ def test_training_rejects_test_missing_selected_feature(synthetic_data_dir, tmp_
 
 def test_training_base_pipeline_uses_selected_order(synthetic_data_dir, tmp_path, caplog):
     processed = synthetic_data_dir / "processed"
-    (processed / "feature_importance.csv").unlink()
-    processed.rename(synthetic_data_dir / "processed_base")
+    import shutil
+    shutil.copytree(processed, synthetic_data_dir / "processed_base")
     with caplog.at_level("INFO"):
         m = run_training("logreg", _params(tmp_path), data_dir=synthetic_data_dir,
                          artifact_dir=tmp_path / "art", trials=0, base=True)
     assert "psi_score" in m and "psi_max_feature" in m
-    assert "feature_importance.csv" in caplog.text
+    assert (tmp_path / "art/logreg_base_model/feature_importance.csv").exists()

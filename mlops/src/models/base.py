@@ -110,6 +110,7 @@ class BaseModel(abc.ABC):
         seed: int,
         early_stopping_rounds: int,
         es_fraction: float,
+        prepared_folds=None,
     ) -> 'CVResult':
         """
         Executes Stratified K-Fold cross-validation and generates Out-Of-Fold (OOF)
@@ -140,21 +141,31 @@ class BaseModel(abc.ABC):
         fold_auc, fold_pr_auc, best_iterations = [], [], []
         log_to_mlflow = mlflow.active_run() is not None
 
-        for fold, (train_idx, val_idx) in enumerate(skf.split(X, y)):
-            X_val, y_val = X.iloc[val_idx], y.iloc[val_idx]
-
-            # Clone instance for the fold
-            fold_model = self.__class__(self.params)
-            if self.n_estimators_key is None:
-                fold_model.fit(X.iloc[train_idx], y.iloc[train_idx])
+        if prepared_folds is None:
+            from types import SimpleNamespace
+            prepared_folds = []
+            for train_idx, val_idx in skf.split(X, y):
+                fit_idx, es_idx = train_idx, None
+                if self.n_estimators_key is not None:
+                    fit_idx, es_idx = train_test_split(
+                        train_idx, test_size=es_fraction, stratify=y.iloc[train_idx], random_state=seed
+                    )
+                prepared_folds.append(SimpleNamespace(
+                    X_fit=X.iloc[fit_idx], y_fit=y.iloc[fit_idx],
+                    X_validation=X.iloc[val_idx], y_validation=y.iloc[val_idx], validation_positions=val_idx,
+                    X_es=X.iloc[es_idx] if es_idx is not None else None,
+                    y_es=y.iloc[es_idx] if es_idx is not None else None,
+                ))
+        for fold, prepared in enumerate(prepared_folds):
+            X_val, y_val = prepared.X_validation, prepared.y_validation
+            val_idx = prepared.validation_positions
+            fold_model = self.__class__(dict(self.params))
+            if prepared.X_es is None:
+                fold_model.fit(prepared.X_fit, prepared.y_fit)
             else:
-                y_tr = y.iloc[train_idx]
-                fit_idx, es_idx = train_test_split(
-                    train_idx, test_size=es_fraction, stratify=y_tr, random_state=seed
-                )
                 fold_model.fit(
-                    X.iloc[fit_idx], y.iloc[fit_idx],
-                    eval_set=(X.iloc[es_idx], y.iloc[es_idx]),
+                    prepared.X_fit, prepared.y_fit,
+                    eval_set=(prepared.X_es, prepared.y_es),
                     early_stopping_rounds=early_stopping_rounds,
                 )
                 if fold_model.best_iteration_ is not None:

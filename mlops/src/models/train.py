@@ -9,11 +9,15 @@ import mlflow
 import numpy as np
 import pandas as pd
 from mlflow.tracking import MlflowClient
+from sklearn.model_selection import StratifiedKFold
 
 from src.config import ROOT, load_params
 from src.evaluation.explainer import ModelExplainer
 from src.evaluation.fairness import age_groups, fairness_report, fairness_summary
 from src.evaluation.metrics import compute_all_metrics, evaluate_threshold, plot_reliability, reliability_table
+from src.features.folds import preparation_fingerprint, prepare_folds
+from src.features.pipeline import select_features_ridge
+from src.features.runtime import FeatureBuilder
 from src.models.catboost_model import CatBoostModel
 from src.models.lgbm_model import LGBMModel
 from src.models.logreg_model import LogRegModel
@@ -39,31 +43,29 @@ FEATURES_HINT = "run `dvc repro features` first"
 
 
 def _load_split(data_dir: Path, base: bool) -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
-    """Read train and holdout frames and the model feature list; the holdout is only loaded here."""
+    """Read raw application partitions and validate the persisted holdout identity."""
     processed = Path(data_dir) / ("processed_base" if base else "processed")
     required = [processed / "train_features.parquet", processed / "holdout_features.parquet",
-                processed / "selected_features.json"]
-    if not base:
-        required.append(processed / "holdout_ids.json")
+                processed / "tables.joblib", processed / "test_features.parquet"]
+    required.append(Path(data_dir) / "processed" / "holdout_ids.json")
     missing = [p.name for p in required if not p.exists()]
     if missing:
         raise FileNotFoundError(f"Missing {missing} in {processed}: {FEATURES_HINT}")
 
     train = pd.read_parquet(processed / "train_features.parquet")
     holdout = pd.read_parquet(processed / "holdout_features.parquet")
-    features = json.loads((processed / "selected_features.json").read_text())
+    features = [c for c in train if c not in ("SK_ID_CURR", "TARGET")]
 
     overlap = set(train["SK_ID_CURR"]) & set(holdout["SK_ID_CURR"])
     if overlap:
         raise ValueError(f"Train and holdout overlap in {len(overlap)} SK_ID_CURR values")
-    if not base:
-        ids = set(json.loads((processed / "holdout_ids.json").read_text()))
-        if ids != set(holdout["SK_ID_CURR"]):
-            raise ValueError("holdout_features.parquet does not match holdout_ids.json: " + FEATURES_HINT)
+    ids = set(json.loads((Path(data_dir) / "processed/holdout_ids.json").read_text()))
+    if ids != set(holdout["SK_ID_CURR"]):
+        raise ValueError("holdout_features.parquet does not match holdout_ids.json: " + FEATURES_HINT)
     for name, frame in (("train", train), ("holdout", holdout)):
         absent = [c for c in features if c not in frame.columns]
         if absent:
-            raise ValueError(f"{name} frame lacks selected features: {absent}")
+            raise ValueError(f"{name} frame lacks application columns: {absent}")
     return train, holdout, features
 
 
@@ -137,35 +139,6 @@ def _log_guardrails(
     mlflow.set_tag("guardrails", "brier,fairness")
     return fairness
 
-
-def _load_drift_inputs(
-    data_dir: Path, base: bool, feature_cols: list[str], top_k: int
-) -> tuple[pd.DataFrame, list[str]]:
-    """Kaggle test features (PSI reference only, never scored) and the top-k features to monitor.
-
-    The top-k come from `feature_importance.csv`; the base pipeline has none, so the order of
-    `selected_features.json` is used instead.
-    """
-    processed = Path(data_dir) / ("processed_base" if base else "processed")
-    test_path = processed / "test_features.parquet"
-    if not test_path.exists():
-        raise FileNotFoundError(f"Missing {test_path.name} in {processed}: {FEATURES_HINT}")
-    test = pd.read_parquet(test_path)
-    absent = [c for c in feature_cols if c not in test.columns]
-    if absent:
-        raise ValueError(f"test frame lacks selected features: {absent}")
-
-    importance_path = processed / "feature_importance.csv"
-    if importance_path.exists():
-        ranked = pd.read_csv(importance_path)["feature"].tolist()
-    else:
-        logger.info(
-            f"{importance_path.name} not found in {processed}; monitoring the first features of selected_features.json"
-        )
-        ranked = feature_cols
-    selected = set(feature_cols)
-    top_features = [f for f in ranked if f in selected][:top_k]
-    return test[feature_cols].astype(np.float64), top_features
 
 
 def _log_drift(
@@ -260,13 +233,35 @@ def _run_training(
     train_cfg = params["train"]
     suffix = "_base" if base else ""
 
-    train_df, holdout_df, feature_cols = _load_split(data_dir, base)
-    X = train_df[feature_cols].astype(np.float64)
-    y = train_df["TARGET"]
-    X_holdout = holdout_df[feature_cols].astype(np.float64)  # protected columns stay in holdout_df
-    y_holdout = holdout_df["TARGET"]
-    X_test, top_features = _load_drift_inputs(data_dir, base, feature_cols, params["monitoring"]["psi_top_k"])
-    logger.info(f"Train shape: {X.shape}, target rate: {y.mean():.4f}; holdout rows: {len(X_holdout)}")
+    train_df, holdout_df, _ = _load_split(data_dir, base)
+    processed = Path(data_dir) / ('processed_base' if base else 'processed')
+    tables = joblib.load(processed / 'tables.joblib')
+    test_df = pd.read_parquet(processed / 'test_features.parquet')
+    missing = set(train_df.columns) - {'TARGET'} - set(test_df.columns)
+    if missing:
+        raise ValueError(f'Missing application columns in test: {sorted(missing)}')
+    # Split frames are authoritative; the persisted side tables remain raw.
+    tables = {k: v for k, v in tables.items() if not k.startswith('application')}
+    tables['application'] = pd.concat([train_df, holdout_df, test_df], ignore_index=True)
+    ids = train_df.SK_ID_CURR.to_numpy()
+    X = train_df.drop(columns=['TARGET', 'SK_ID_CURR'])
+    y = train_df['TARGET']
+    y_holdout = holdout_df['TARGET']
+    early_stopping = ModelClass.n_estimators_key is not None
+
+    def folds(count):
+        return prepare_folds(tables, ids, y, params, base=base,
+                             early_stopping=early_stopping, n_splits=count)
+
+    cv_folds = folds(params['cv']['n_splits'])
+    hpo_folds = (cv_folds if params['hpo']['n_splits'] == params['cv']['n_splits']
+                 else folds(params['hpo']['n_splits'])) if trials else None
+    hpo_splits = list(StratifiedKFold(
+        n_splits=params['hpo']['n_splits'], shuffle=True, random_state=seed
+    ).split(ids, y))
+    fingerprint = preparation_fingerprint(
+        tables, ids, y, params, base, hpo_splits, early_stopping=early_stopping
+    )
 
     model_dir = Path(artifact_dir) / f"{model_name}{suffix}_model"
     xai_dir = model_dir / "xai"
@@ -276,7 +271,7 @@ def _run_training(
     mlflow.set_experiment(params["mlflow"]["experiment"])
 
     base_params = {"device": device, ModelClass.seed_key: seed}
-    study_name = make_study_name(model_name, X, y, params)
+    study_name = make_study_name(model_name + suffix, X, y, params) + "_" + fingerprint[:16]
 
     with mlflow.start_run(run_name=f"{model_name}{suffix}"):
         if trials > 0:
@@ -288,6 +283,7 @@ def _run_training(
                 best_params = tuner.optimize(
                     X, y,
                     n_trials=trials,
+                    prepared_folds=hpo_folds,
                     timeout=params["hpo"]["timeout"],
                     cv_kwargs=dict(
                         n_splits=params["hpo"]["n_splits"],
@@ -313,6 +309,7 @@ def _run_training(
             cv_model = ModelClass(params=best_params)
             cv = cv_model.cross_validate(
                 X, y,
+                prepared_folds=cv_folds,
                 n_splits=params["cv"]["n_splits"],
                 seed=seed,
                 early_stopping_rounds=train_cfg["early_stopping_rounds"],
@@ -331,6 +328,19 @@ def _run_training(
             final_params = cv_model.refit_params(cv)
             mlflow.log_params(final_params)
             logger.info("Training final model on the whole train set")
+            builder = FeatureBuilder(base=base)
+            builder.params = params
+            builder.fit(tables, ids)
+            full_features = builder.transform(tables, ids)
+            feature_cols, importance = select_features_ridge(full_features, y, params['features']['top_n'])
+            X = full_features[feature_cols].astype(np.float64)
+            X_holdout = builder.transform(tables, holdout_df.SK_ID_CURR.to_numpy())[feature_cols].astype(np.float64)
+            X_test = builder.transform(tables, test_df.SK_ID_CURR.to_numpy())[feature_cols].astype(np.float64)
+            top_features = [f for f in importance.feature if f in feature_cols][:params['monitoring']['psi_top_k']]
+            joblib.dump(builder, model_dir / 'feature_builder.joblib')
+            (model_dir / 'selected_features.json').write_text(json.dumps(feature_cols, indent=2))
+            importance.to_csv(model_dir / 'feature_importance.csv', index=False)
+            (model_dir / 'preparation_fingerprint.txt').write_text(fingerprint)
             final_model = ModelClass(params=final_params).fit(X, y)
 
             # The only evaluation on the holdout

@@ -171,7 +171,7 @@ uv run python -m src.data.split
 uv run python -m src.features.pipeline
 ```
 
-**Output** (in `data/processed/`): `holdout_ids.json`, `train_features.parquet`, `holdout_features.parquet`, `test_features.parquet`, `selected_features.json`, `feature_importance.csv`. Preprocessing, Ridge feature selection and encoders are fitted on the training part only. All parameters (seed, `top_n`, folds, costs, thresholds) are in `params.yaml`.
+**Output** (in `data/processed/`): `holdout_ids.json`, `train_features.parquet`, `holdout_features.parquet`, `test_features.parquet`, `tables.joblib`. The parquet files contain raw application partitions; tables.joblib contains reproducible raw history tables. Preprocessing, encoders and Ridge selection are fitted separately inside each CV fold, after its inner early-stopping split. The final feature schema belongs to each training bundle. All parameters (seed, `top_n`, folds, costs, thresholds) are in `params.yaml`.
 
 > For baseline comparison (main table only): `uv run python -m src.features.pipeline_base`.
 
@@ -203,7 +203,7 @@ uv run python -m src.models.train --model xgb      --trials 30 --device gpu
 uv run python -m src.models.train --model catboost --trials 30 --device gpu
 ```
 
-**Output** (in `artifacts/<model>_model/`): `model.joblib` (full wrapper), `metrics.json`, `xai/` (SHAP plots and `shap_feature_importance.csv`), `guardrails/` (reliability table and plot, per-group fairness CSVs) and `monitoring/` (PSI reports). Everything is simultaneously logged to MLflow; the decision thresholds are stored only there, as the run artifact `inference/thresholds.json`. The model is refit on the whole training part and scored on the holdout exactly once; holdout metrics, calibration, fairness and drift guardrails are logged with it.
+**Output** (in `artifacts/<model>_model/`): `model.joblib` (full wrapper), `feature_builder.joblib`, `selected_features.json`, `feature_importance.csv`, `preparation_fingerprint.txt`, `metrics.json`, `xai/` (SHAP plots and `shap_feature_importance.csv`), `guardrails/` (reliability table and plot, per-group fairness CSVs) and `monitoring/` (PSI reports). Everything is simultaneously logged to MLflow; the decision thresholds are stored only there, as the run artifact `inference/thresholds.json`. The model is refit on the whole training part and scored on the holdout exactly once; holdout metrics, calibration, fairness and drift guardrails are logged with it.
 
 `metrics.json` (and the same names in MLflow) contains:
 

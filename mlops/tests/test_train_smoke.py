@@ -1,6 +1,5 @@
 import json
 
-import numpy as np
 import pandas as pd
 import pytest
 from mlflow.tracking import MlflowClient
@@ -33,6 +32,14 @@ def test_run_training_logreg_smoke(synthetic_data_dir, tmp_path):
     saved = json.loads((tmp_path / "art/logreg_model/metrics.json").read_text())
     assert saved["holdout_roc_auc"] == m["holdout_roc_auc"]
     assert (tmp_path / "art/logreg_model/model.joblib").exists()
+    import joblib
+    bundle = tmp_path / 'art/logreg_model'
+    model = joblib.load(bundle / 'model.joblib')
+    builder = joblib.load(bundle / 'feature_builder.joblib')
+    selected = json.loads((bundle / 'selected_features.json').read_text())
+    assert model.features_ == selected
+    assert set(selected) <= set(builder.output_columns)
+    assert (bundle / 'feature_importance.csv').exists()
 
     client = MlflowClient(p["mlflow"]["tracking_uri"])
     v = client.get_model_version_by_alias("credit_scoring_logreg", "challenger")
@@ -45,7 +52,8 @@ def test_run_training_logreg_smoke(synthetic_data_dir, tmp_path):
 
 
 def test_run_training_base_flag(synthetic_data_dir, tmp_path):
-    (synthetic_data_dir / "processed").rename(synthetic_data_dir / "processed_base")
+    import shutil
+    shutil.copytree(synthetic_data_dir / "processed", synthetic_data_dir / "processed_base")
     p = smoke_params(tmp_path)
     m = run_training(
         "logreg", p, data_dir=synthetic_data_dir, artifact_dir=tmp_path / "art", trials=0, base=True
@@ -79,22 +87,43 @@ def test_run_training_rejects_overlapping_holdout(synthetic_data_dir, tmp_path):
 def test_holdout_predicted_once(synthetic_data_dir, tmp_path, monkeypatch):
     processed = synthetic_data_dir / "processed"
     holdout = pd.read_parquet(processed / "holdout_features.parquet")
-    selected = json.loads((processed / "selected_features.json").read_text())
-    holdout_values = holdout[selected].to_numpy(dtype=np.float64)
-
     original = LogRegModel.predict_proba
     holdout_calls = []
 
     def counting(self, X):
-        if list(X.columns)[: len(selected)] == selected and np.array_equal(
-            X[selected].to_numpy(dtype=np.float64), holdout_values, equal_nan=True
-        ):
+        if set(X.index) == set(holdout.SK_ID_CURR):
             holdout_calls.append(len(X))
         return original(self, X)
 
+    from src.features import folds
+    from src.features.runtime import FeatureBuilder
+    from src.models import train as training
+    allowed = set(pd.read_parquet(processed / 'train_features.parquet').SK_ID_CURR)
+    fit_calls = []
+    original_builder_fit = FeatureBuilder.fit
+    original_model_fit = LogRegModel.fit
+    original_selection = training.select_features_ridge
+
+    def builder_fit(self, tables, ids):
+        fit_calls.append(set(ids))
+        return original_builder_fit(self, tables, ids)
+
+    def model_fit(self, X, y, **kwargs):
+        fit_calls.append(set(X.index))
+        return original_model_fit(self, X, y, **kwargs)
+
+    def selection(X, y, top_n):
+        fit_calls.append(set(X.index))
+        return original_selection(X, y, top_n)
+
+    monkeypatch.setattr(FeatureBuilder, 'fit', builder_fit)
+    monkeypatch.setattr(LogRegModel, 'fit', model_fit)
+    monkeypatch.setattr(training, 'select_features_ridge', selection)
+    monkeypatch.setattr(folds, 'select_features_ridge', selection)
     monkeypatch.setattr(LogRegModel, "predict_proba", counting)
     run_training(
         "logreg", smoke_params(tmp_path), data_dir=synthetic_data_dir,
         artifact_dir=tmp_path / "art", trials=0,
     )
     assert len(holdout_calls) == 1
+    assert fit_calls and all(ids <= allowed for ids in fit_calls)
