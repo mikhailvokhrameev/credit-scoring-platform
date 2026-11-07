@@ -21,15 +21,8 @@ from src.data.preprocessor import (
     PassThroughPreprocessor,
     POSCashPreprocessor,
     PreviousPreprocessor,
-    process_side_table,
 )
 from src.data.split import load_holdout_ids
-from src.features.application import build_application_features
-from src.features.bureau import build_bureau_features
-from src.features.credit_card import build_credit_card_features
-from src.features.installments import build_installments_features
-from src.features.pos_cash import build_pos_cash_features
-from src.features.previous import build_previous_features
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 logger = logging.getLogger(__name__)
@@ -197,122 +190,29 @@ class FeatureEngineeringPipeline:
                 "cache_enabled": self.use_cache,
             })
             
-            cardinality_threshold = self.params["features"]["cardinality_threshold"]
+            import joblib
+
+            from src.features.runtime import FeatureBuilder
+
             data = self.loader.load_all(use_cache=self.use_cache)
-            
-            # Application
-            train_raw = self.app_preprocessor.fix_anomalies(data['application_train'])
-            test_raw = self.app_preprocessor.fix_anomalies(data['application_test'])
-            
-            # Remove source files from the data dict after use
-            del data['application_train'], data['application_test']
-            gc.collect()
-            
+            raw = pd.concat([data['application_train'], data['application_test']], ignore_index=True)
             holdout_ids = load_holdout_ids()
-            train_ids = train_raw['SK_ID_CURR'].unique()
-            unknown = np.setdiff1d(holdout_ids, train_ids)
-            if len(unknown):
-                raise ValueError(
-                    f"{len(unknown)} holdout ids are not in application_train, e.g. {unknown[:5].tolist()}"
-                )
+            train_ids = data['application_train']['SK_ID_CURR'].unique()
+            if not set(holdout_ids).issubset(set(train_ids)):
+                raise ValueError("holdout ids are not in application_train")
             fit_ids = np.setdiff1d(train_ids, holdout_ids)
-            logger.info(f"Fit rows: {len(fit_ids)}, holdout rows: {len(holdout_ids)}")
-            
-            # Encoders see fit rows only; holdout rows are transformed like test rows
-            is_holdout = train_raw['SK_ID_CURR'].isin(holdout_ids)
-            fit_part = train_raw[~is_holdout]
-            rest = pd.concat([train_raw[is_holdout], test_raw], ignore_index=True)
-            fit_app, rest_app = self.app_preprocessor.fit_transform_categorical(fit_part, rest)
-            del train_raw, test_raw, fit_part, rest
-            gc.collect()
-            
-            df = pd.concat([fit_app, rest_app], ignore_index=True)
-            df = build_application_features(df)
-            del fit_app, rest_app
-            gc.collect()
-            
-            # Bureau and Bureau Balance
-            bureau_curr_map = data['bureau'][['SK_ID_BUREAU', 'SK_ID_CURR']].drop_duplicates()
-            
-            bureau, bureau_cat = process_side_table(
-                data['bureau'], fit_ids, self.generic_preprocessor, "Bureau", cardinality_threshold
-            )
-            del data['bureau']
-            
-            bureau_balance = data['bureau_balance'].merge(bureau_curr_map, on='SK_ID_BUREAU', how='inner')
-            del data['bureau_balance'], bureau_curr_map
-            
-            bb, bb_cat = process_side_table(
-                bureau_balance, fit_ids, self.generic_preprocessor, "Bureau Balance", cardinality_threshold
-            )
-            del bureau_balance
+            builder = FeatureBuilder().fit(data, fit_ids)
+            model_features = builder.transform(data, raw['SK_ID_CURR'].to_numpy())
+            metadata = builder.app_preprocessor.transform_categorical(
+                builder.app_preprocessor.fix_anomalies(raw))
+            keep = ['SK_ID_CURR', 'TARGET'] + self.params['features']['protected']
+            df = metadata[keep].merge(model_features.reset_index(), on='SK_ID_CURR', validate='one_to_one')
+            runtime_path = self.output_dir / "feature_builder.joblib"
+            joblib.dump(builder, runtime_path)
+            mlflow.log_artifact(str(runtime_path))
+            del data, raw, model_features, metadata
             gc.collect()
 
-            bureau_features = build_bureau_features(bureau, bb, bb_cat, bureau_cat)
-            del bureau, bb
-            gc.collect()
-
-            # Previous applications
-            prev, prev_cat = process_side_table(
-                data['previous_application'], fit_ids, self.prev_preprocessor, "Previous", cardinality_threshold
-            )
-            del data['previous_application']
-            
-            previous_features = build_previous_features(prev, prev_cat)
-            del prev
-            gc.collect()
-
-            # Installments
-            inst = self.inst_preprocessor.fix_anomalies(data['installments_payments'])
-            del data['installments_payments']
-            
-            installments_features = build_installments_features(inst)
-            del inst
-            gc.collect()
-
-            # Pos cash
-            pos, pos_cat = process_side_table(
-                data['POS_CASH_balance'], fit_ids, self.pos_preprocessor, "POS CASH", cardinality_threshold
-            )
-            del data['POS_CASH_balance']
-            
-            pos_features = build_pos_cash_features(pos, pos_cat)
-            del pos
-            gc.collect()
-
-            # Credit card
-            cc, cc_cat = process_side_table(
-                data['credit_card_balance'], fit_ids, self.cc_preprocessor, "Credit Card", cardinality_threshold
-            )
-            del data['credit_card_balance']
-            
-            cc_features = build_credit_card_features(cc, cc_cat)
-            del cc
-            gc.collect()
-            
-            # Merge features
-            df = df.merge(bureau_features, on='SK_ID_CURR', how='left')
-            del bureau_features
-            gc.collect()
-            
-            df = df.merge(previous_features, on='SK_ID_CURR', how='left')
-            del previous_features
-            gc.collect()
-            
-            df = df.merge(installments_features, on='SK_ID_CURR', how='left')
-            del installments_features
-            gc.collect()
-            
-            df = df.merge(pos_features, on='SK_ID_CURR', how='left')
-            del pos_features
-            gc.collect()
-            
-            df = df.merge(cc_features, on='SK_ID_CURR', how='left')
-            del cc_features
-            gc.collect()
-            
-            gc.collect()
-            
             # Feature selection
             logger.info("Performing feature selection...")
             selected = self._select_features_ridge(df, fit_ids, top_n=self.params["features"]["top_n"])

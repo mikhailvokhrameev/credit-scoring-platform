@@ -3,7 +3,7 @@ import logging
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import KFold
-from sklearn.preprocessing import LabelEncoder, OneHotEncoder
+from sklearn.preprocessing import OneHotEncoder
 
 logger = logging.getLogger(__name__)
 
@@ -232,47 +232,26 @@ class ApplicationPreprocessor:
         return df
 
 
+    def fit_categorical(self, train: pd.DataFrame):
+        self.category_mappings = {}
+        for col in train.select_dtypes(include=['object', 'category', 'string']).columns:
+            values = train[col].astype(object).fillna(MISSING_CATEGORY)
+            self.category_mappings[col] = {v: i for i, v in enumerate(sorted(values.unique()))}
+        return self
+
+    def transform_categorical(self, frame: pd.DataFrame):
+        if not hasattr(self, 'category_mappings'):
+            raise RuntimeError("Application categories are not fitted")
+        frame = frame.copy()
+        for col, mapping in self.category_mappings.items():
+            values = frame[col].astype(object).fillna(MISSING_CATEGORY)
+            frame[col] = values.map(mapping).fillna(len(mapping)).astype(int)
+        return frame
+
     def fit_transform_categorical(self, train: pd.DataFrame, test: pd.DataFrame):
-        """
-        Applies Label Encoding strictly fitting on train data.
-        
-        Maps string categories to integers. To prevent leakage, the encoder is fitted 
-        only on the train set. Missing values form their own category in both sets
-        (a missing value in the test set gets the train code of missing). Unseen
-        categories in the test set are explicitly mapped to a safe 'UNKNOWN' class
-        to avoid transform errors.
-        
-        Args:
-            train (pd.DataFrame): Training dataset.
-            test (pd.DataFrame): Testing dataset.
-            
-        Returns:
-            tuple: (train_encoded, test_encoded)
-        """
-        train = train.copy()
-        test = test.copy()
-        
-        cat_cols = [col for col in train.columns if train[col].dtype == 'object']
-        
-        for col in cat_cols:
-            # Missing is a real category, encoded the same way in fit and rest
-            train[col] = train[col].fillna(MISSING_CATEGORY)
-            test[col] = test[col].fillna(MISSING_CATEGORY)
+        self.fit_categorical(train)
+        return self.transform_categorical(train), self.transform_categorical(test)
 
-            le = LabelEncoder()
-            le.fit(train[col])
-            train[col] = le.transform(train[col])
-
-            # Handle unseen categories
-            test[col] = test[col].apply(lambda x: x if x in le.classes_ else "UNKNOWN")
-            le.classes_ = np.append(le.classes_, "UNKNOWN")
-            test[col] = le.transform(test[col])
-            
-            self.label_encoders[col] = le
-            
-        logger.info(f"Categorical features label-encoded: {len(cat_cols)} columns")
-        return train, test
-    
 
 class PreviousPreprocessor:
     """Preprocessor for the previous applications dataset"""

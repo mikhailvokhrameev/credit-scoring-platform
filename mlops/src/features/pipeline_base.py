@@ -1,4 +1,3 @@
-import gc
 import logging
 
 import pandas as pd
@@ -7,7 +6,6 @@ from src.config import ROOT, load_params
 from src.data.loader import DataLoader
 from src.data.preprocessor import ApplicationPreprocessor
 from src.data.split import load_holdout_ids
-from src.features.application import build_application_features
 from src.features.pipeline import write_feature_sets
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
@@ -55,38 +53,24 @@ class FeatureEngineeringPipeline:
         train_raw = data["application_train"]
         test_raw = data["application_test"]
 
-        # free memory
-        del data
-        gc.collect()
+        import joblib
+        import numpy as np
+
+        from src.features.runtime import FeatureBuilder
 
         holdout_ids = load_holdout_ids()
-        unknown = set(holdout_ids) - set(train_raw["SK_ID_CURR"])
-        if unknown:
-            raise ValueError(f"{len(unknown)} holdout ids are not in application_train")
-
-        logger.info("Fixing anomalies...")
-        train_raw = self.app_preprocessor.fix_anomalies(train_raw)
-        test_raw = self.app_preprocessor.fix_anomalies(test_raw)
-
-        logger.info("Encoding categoricals (fit on train without holdout)...")
-        is_holdout = train_raw["SK_ID_CURR"].isin(holdout_ids)
-        fit_part = train_raw[~is_holdout]
-        rest = pd.concat([train_raw[is_holdout], test_raw], ignore_index=True)
-        fit_app, rest_app = self.app_preprocessor.fit_transform_categorical(fit_part, rest)
-
-        del train_raw, test_raw, fit_part, rest
-        gc.collect()
-
-        logger.info("Building application features...")
-        df = pd.concat([fit_app, rest_app], ignore_index=True)
-
-        del fit_app, rest_app
-        gc.collect()
-
-        df = build_application_features(df)
-
-        feats = self.params["features"]
-        selected = [c for c in df.columns if c not in ("SK_ID_CURR", "TARGET", *feats["exclude"])]
+        if not set(holdout_ids).issubset(set(train_raw['SK_ID_CURR'])):
+            raise ValueError("holdout ids are not in application_train")
+        fit_ids = np.setdiff1d(train_raw['SK_ID_CURR'].to_numpy(), holdout_ids)
+        builder = FeatureBuilder(base=True).fit(data, fit_ids)
+        raw = pd.concat([train_raw, test_raw], ignore_index=True)
+        model_features = builder.transform(data, raw['SK_ID_CURR'].to_numpy())
+        feats = self.params['features']
+        metadata = builder.app_preprocessor.transform_categorical(builder.app_preprocessor.fix_anomalies(raw))
+        df = metadata[['SK_ID_CURR', 'TARGET'] + feats['protected']].merge(
+            model_features.reset_index(), on='SK_ID_CURR', validate='one_to_one')
+        selected = list(model_features.columns)
+        joblib.dump(builder, self.output_dir / 'feature_builder.joblib')
 
         train = df[df["TARGET"].notnull() & ~df["SK_ID_CURR"].isin(holdout_ids)]
         holdout = df[df["SK_ID_CURR"].isin(holdout_ids)]
