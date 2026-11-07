@@ -1,10 +1,10 @@
-FROM node:20-alpine
+FROM node:22.22.0-alpine
 
 WORKDIR /frontend
 
 COPY package*.json ./
 
-RUN npm install --legacy-peer-deps
+RUN npm ci
 
 COPY . .
 

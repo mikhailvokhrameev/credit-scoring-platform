@@ -1,0 +1,17 @@
+# Local environments, secrets, generated data and artifacts
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite3
+.DS_Store
+node_modules/
+dist/
+artifacts/
+!**/*.md
+!docs/specs/
+!docs/plans/

@@ -186,7 +186,8 @@ Tests connect to PostgreSQL on `localhost:5433`. While the containers are runnin
 
 ```bash
 cd backend
-pytest
+uv sync --locked
+SECRET_KEY=test-only-component-check-key uv run --locked pytest
 ```
 
 **6. Stopping the application**
