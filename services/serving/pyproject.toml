@@ -1,0 +1,15 @@
+[project]
+name = "credit-scoring-serving"
+version = "0.1.0"
+requires-python = "==3.10.*"
+dependencies = ["credit-scoring-mlops", "fastapi>=0.115", "uvicorn>=0.34"]
+
+[tool.uv.sources]
+credit-scoring-mlops = { path = "../../mlops" }
+
+[dependency-groups]
+dev = ["pytest", "httpx", "ruff"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

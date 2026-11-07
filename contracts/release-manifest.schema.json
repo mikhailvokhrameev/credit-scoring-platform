@@ -1,0 +1,117 @@
+{
+  "$defs": {
+    "ModelRef": {
+      "additionalProperties": false,
+      "properties": {
+        "registered_name": {
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Registered Name",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 30,
+          "pattern": "^[1-9][0-9]*$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "registered_name",
+        "version"
+      ],
+      "title": "ModelRef",
+      "type": "object"
+    },
+    "ReleaseEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "bundle": {
+          "title": "Bundle",
+          "type": "string"
+        },
+        "bundle_checksum": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Bundle Checksum",
+          "type": "string"
+        },
+        "registered_name": {
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+          "title": "Registered Name",
+          "type": "string"
+        },
+        "run_id": {
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "snapshot": {
+          "title": "Snapshot",
+          "type": "string"
+        },
+        "snapshot_checksum": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Snapshot Checksum",
+          "type": "string"
+        },
+        "snapshot_id": {
+          "minLength": 1,
+          "title": "Snapshot Id",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 30,
+          "pattern": "^[1-9][0-9]*$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "registered_name",
+        "version",
+        "run_id",
+        "bundle",
+        "bundle_checksum",
+        "snapshot",
+        "snapshot_checksum",
+        "snapshot_id"
+      ],
+      "title": "ReleaseEntry",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "default": {
+      "$ref": "#/$defs/ModelRef"
+    },
+    "models": {
+      "items": {
+        "$ref": "#/$defs/ReleaseEntry"
+      },
+      "minItems": 1,
+      "title": "Models",
+      "type": "array"
+    },
+    "release_id": {
+      "minLength": 1,
+      "title": "Release Id",
+      "type": "string"
+    },
+    "release_version": {
+      "maximum": 1,
+      "minimum": 1,
+      "title": "Release Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "release_version",
+    "release_id",
+    "default",
+    "models"
+  ],
+  "title": "ReleaseManifest",
+  "type": "object"
+}

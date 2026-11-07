@@ -1,0 +1,2 @@
+# Local MLflow artifacts; tests explicitly use their temporary directory.
+/mlruns/
