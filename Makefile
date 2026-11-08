@@ -26,7 +26,7 @@ down:
 train-all:
 	python3 scripts/host_environment.py
 deploy-models:
-	@echo "Release producer is pending Task 12; no release has been activated." >&2
-	@exit 1
+	@test -n "$(RELEASE_ID)" || (echo "Set RELEASE_ID to a new immutable release name" >&2; exit 1)
+	python3 scripts/host_environment.py release --release-id "$(RELEASE_ID)" --activate
 integration:
 	python3 scripts/infrastructure_smoke.py

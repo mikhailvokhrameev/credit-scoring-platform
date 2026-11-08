@@ -38,8 +38,10 @@ docker compose --profile training run --rm training python -m src.models.train -
 
 The profile mounts only the new copy's data/artifacts and starts MLflow, not Django.
 Do not run a full training cycle as an infrastructure smoke.
-`make deploy-models` currently exits with an explicit error: trusted release
-production and atomic activation are Task 12 and are not implemented here.
+`make deploy-models RELEASE_ID=<new-id>` assembles approved model versions and
+atomically activates a validated release. The first real cycle remains pending;
+follow [the GPU handoff](training/gpu-handoff.md), including the missing retained
+holdout stop condition, before training or deployment.
 The serving mount is `artifacts/releases` (read-only); it expects
 `active/release.json` and its referenced bundles/snapshots in this tree. A missing
 release is a supported initial state: serving liveness is 200, readiness is 503,

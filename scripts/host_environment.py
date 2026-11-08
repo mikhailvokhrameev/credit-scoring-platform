@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,4 +27,10 @@ def train_all():
 
 
 if __name__ == '__main__':
-    train_all()
+    if len(sys.argv) > 1 and sys.argv[1] == 'release':
+        subprocess.run(
+            ['uv', 'run', '--locked', 'python', '-m', 'src.models.release', *sys.argv[2:]],
+            cwd=ROOT / 'mlops', env={**os.environ, **host_environment()}, check=True,
+        )
+    else:
+        train_all()

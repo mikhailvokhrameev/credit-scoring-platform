@@ -325,6 +325,10 @@ def _run_training(
 
             thresholds = cv_model.optimize_threshold(y.values, cv.oof, fn_cost=fn_cost, fp_cost=fp_cost)
             mlflow.log_dict(thresholds, "inference/thresholds.json")
+            oof_business = evaluate_threshold(
+                y.values, cv.oof, thresholds["best_business_threshold"], fn_cost, fp_cost
+            )
+            metrics |= {f"final_oof_{k}": float(v) for k, v in oof_business.items()}
 
             # Refit on the whole train with the median best iteration of the CV folds
             final_params = cv_model.refit_params(cv)

@@ -35,7 +35,11 @@ The README still shows the earlier results (ROC-AUC 0.751 to 0.788 across its ta
 
 ## Decision threshold and cost
 
-The threshold is the one that minimises the business loss `fn_cost * FN + fp_cost * FP` on the OOF predictions, with `business.fn_cost / business.fp_cost = 10 / 1`. A missed defaulter (approving a loan that is not repaid) is assumed to cost ten times a wrongly rejected good client. This ratio is an assumption for the exercise, not an estimate from Home Credit's economics; a real deployment needs the lender's actual loss given default and margin. The threshold is chosen on training OOF only and then applied unchanged to the holdout (`holdout_business_loss`). A client is approved when the predicted probability is below the threshold.
+The threshold is the one that minimises the business loss `fn_cost * FN + fp_cost * FP` on the OOF predictions, with `business.fn_cost / business.fp_cost = 10 / 1`. A missed defaulter (approving a loan that is not repaid) is assumed to cost ten times a wrongly rejected good client. This ratio is an assumption for the exercise, not an estimate from Home Credit's economics; a real deployment needs the lender's actual loss given default and margin. The threshold is chosen on training OOF only and then applied unchanged to the holdout (`holdout_business_loss`). Training also logs
+`final_oof_business_loss` by calling `evaluate_threshold` on the same OOF predictions
+at that threshold (not through `compute_all_metrics`). Release default selection
+uses this OOF loss, then descending `final_oof_roc_auc`, then algorithm name;
+holdout metrics are not used for that selection. A client is approved when the predicted probability is below the threshold.
 
 ## Guardrails (logged on the holdout)
 

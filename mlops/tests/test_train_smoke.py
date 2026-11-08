@@ -23,7 +23,7 @@ def test_run_training_logreg_smoke(synthetic_data_dir, tmp_path):
     m = run_training("logreg", p, data_dir=synthetic_data_dir, artifact_dir=tmp_path / "art", trials=0)
 
     assert m["holdout_roc_auc"] >= p["gate"]["fixture_auc_min"]
-    assert {"final_oof_roc_auc", "holdout_business_loss"} <= m.keys()
+    assert {"final_oof_roc_auc", "final_oof_business_loss", "holdout_business_loss"} <= m.keys()
     assert "holdout_brier" in m
     assert "psi_score" in m
     assert 0.0 <= m["holdout_fairness_min_di"] <= 1.0

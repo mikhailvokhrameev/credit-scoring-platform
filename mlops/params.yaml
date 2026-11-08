@@ -41,3 +41,7 @@ demo:
   raw_dir: data/raw
   cache_dir: data/cache
   holdout_ids: data/processed/holdout_ids.json
+
+release:
+  models: [logreg, lgbm, xgb, catboost]
+  output_dir: ../artifacts/releases
