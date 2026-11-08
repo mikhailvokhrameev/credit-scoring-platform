@@ -1,4 +1,10 @@
 name: credit-scoring-platform
+# Resolved by Compose for host commands as well as container configuration.
+x-host-environment:
+  BACKEND_PORT: "${BACKEND_PORT:-8000}"
+  FRONTEND_PORT: "${FRONTEND_PORT:-5173}"
+  MLFLOW_PORT: "${MLFLOW_PORT:-5000}"
+  MLFLOW_TRACKING_URI: "${MLFLOW_TRACKING_URI:-http://127.0.0.1:${MLFLOW_PORT:-5000}}"
 services:
   postgres:
     image: postgres:16-alpine

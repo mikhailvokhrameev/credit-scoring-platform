@@ -4,6 +4,10 @@ import urllib.request
 import urllib.error
 import os
 
+from host_environment import host_environment
+
+os.environ.update(host_environment())
+
 
 def compose(*args):
     subprocess.run(["docker", "compose", *args], check=True)

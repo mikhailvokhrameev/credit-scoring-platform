@@ -24,7 +24,7 @@ up:
 down:
 	docker compose down
 train-all:
-	cd mlops && MLFLOW_TRACKING_URI=$${MLFLOW_TRACKING_URI:-http://127.0.0.1:5000} uv run --locked dvc repro train@logreg train@lgbm train@xgb train@catboost
+	python3 scripts/host_environment.py
 deploy-models:
 	@echo "Release producer is pending Task 12; no release has been activated." >&2
 	@exit 1

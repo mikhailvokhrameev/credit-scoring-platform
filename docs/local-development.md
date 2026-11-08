@@ -5,6 +5,10 @@ Use `make infra-up`, then `make up`. The namespace is fixed to
 `credit-scoring-platform`; the legacy LoanSight Compose file is not used.
 Frontend: http://127.0.0.1:5173; backend: http://127.0.0.1:8000;
 MLflow: http://127.0.0.1:5000; PostgreSQL: 127.0.0.1:55432.
+Host training and smoke commands resolve the root `.env` through Docker Compose
+itself (no shell sourcing); explicit shell variables take precedence. The host
+tracking URI derives from `MLFLOW_PORT` unless `MLFLOW_TRACKING_URI` is explicitly
+set. Changing ports in `.env` therefore updates both Compose and host commands.
 All published ports bind loopback. Serving has no host port.
 
 The first run creates fresh PostgreSQL and MLflow named volumes. Django applies
