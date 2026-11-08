@@ -59,7 +59,8 @@ def preparation_fingerprint(tables, ids, y, params, base, splits, *, early_stopp
     return h.hexdigest()
 
 
-def prepare_folds(tables, ids, y, params, *, early_stopping, base=False, n_splits=None, splits=None):
+def prepare_folds(tables, ids, y, params, *, early_stopping, base=False, n_splits=None, splits=None,
+                  progress_callback=None):
     """Build reusable folds; no preprocessing or supervised selection sees ES/validation."""
     ids = np.asarray(ids)
     if len(ids) != len(y) or len(set(ids)) != len(ids):
@@ -93,6 +94,8 @@ def prepare_folds(tables, ids, y, params, *, early_stopping, base=False, n_split
             builder.transform(tables, ids[es])[selected] if es is not None else None,
             y.iloc[es] if es is not None else None,
         ))
+        if progress_callback is not None:
+            progress_callback(len(result))
     if sorted(validation_seen) != list(range(len(ids))):
         raise ValueError('Validation splits must cover every training row exactly once')
     return result

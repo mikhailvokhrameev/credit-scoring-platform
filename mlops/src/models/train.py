@@ -21,6 +21,7 @@ from src.features.runtime import FeatureBuilder
 from src.models.catboost_model import CatBoostModel
 from src.models.lgbm_model import LGBMModel
 from src.models.logreg_model import LogRegModel
+from src.models.progress import Progress, training_stage
 from src.models.tuner import OptunaHPOTuner, make_study_name
 from src.models.xgb_model import XGBModel
 from src.monitoring.drift import drift_report, psi
@@ -233,25 +234,30 @@ def _run_training(
     train_cfg = params["train"]
     suffix = "_base" if base else ""
 
-    train_df, holdout_df, _ = _load_split(data_dir, base)
-    processed = Path(data_dir) / ('processed_base' if base else 'processed')
-    tables = joblib.load(processed / 'tables.joblib')
-    test_df = pd.read_parquet(processed / 'test_features.parquet')
-    missing = set(train_df.columns) - {'TARGET'} - set(test_df.columns)
-    if missing:
-        raise ValueError(f'Missing application columns in test: {sorted(missing)}')
-    # Split frames are authoritative; the persisted side tables remain raw.
-    tables = {k: v for k, v in tables.items() if not k.startswith('application')}
-    tables['application'] = pd.concat([train_df, holdout_df, test_df], ignore_index=True)
-    ids = train_df.SK_ID_CURR.to_numpy()
-    X = train_df.drop(columns=['TARGET', 'SK_ID_CURR'])
-    y = train_df['TARGET']
-    y_holdout = holdout_df['TARGET']
-    early_stopping = ModelClass.n_estimators_key is not None
+    mode = "base" if base else "full"
+    with training_stage(model_name, mode, "load data"):
+        train_df, holdout_df, _ = _load_split(data_dir, base)
+        processed = Path(data_dir) / ('processed_base' if base else 'processed')
+        tables = joblib.load(processed / 'tables.joblib')
+        test_df = pd.read_parquet(processed / 'test_features.parquet')
+        missing = set(train_df.columns) - {'TARGET'} - set(test_df.columns)
+        if missing:
+            raise ValueError(f'Missing application columns in test: {sorted(missing)}')
+        # Split frames are authoritative; the persisted side tables remain raw.
+        tables = {k: v for k, v in tables.items() if not k.startswith('application')}
+        tables['application'] = pd.concat([train_df, holdout_df, test_df], ignore_index=True)
+        ids = train_df.SK_ID_CURR.to_numpy()
+        X = train_df.drop(columns=['TARGET', 'SK_ID_CURR'])
+        y = train_df['TARGET']
+        y_holdout = holdout_df['TARGET']
+        early_stopping = ModelClass.n_estimators_key is not None
 
     def folds(count):
-        return prepare_folds(tables, ids, y, params, base=base,
-                             early_stopping=early_stopping, n_splits=count)
+        with training_stage(model_name, mode, f'prepare {count} folds'):
+            with Progress('Prepare folds', count) as progress:
+                return prepare_folds(tables, ids, y, params, base=base,
+                                     early_stopping=early_stopping, n_splits=count,
+                                     progress_callback=lambda _: progress.update())
 
     cv_folds = folds(params['cv']['n_splits'])
     hpo_folds = (cv_folds if params['hpo']['n_splits'] == params['cv']['n_splits']
@@ -259,9 +265,10 @@ def _run_training(
     hpo_splits = list(StratifiedKFold(
         n_splits=params['hpo']['n_splits'], shuffle=True, random_state=seed
     ).split(ids, y))
-    fingerprint = preparation_fingerprint(
-        tables, ids, y, params, base, hpo_splits, early_stopping=early_stopping
-    )
+    with training_stage(model_name, mode, 'preparation fingerprint'):
+        fingerprint = preparation_fingerprint(
+            tables, ids, y, params, base, hpo_splits, early_stopping=early_stopping
+        )
 
     model_dir = Path(artifact_dir) / f"{model_name}{suffix}_model"
     xai_dir = model_dir / "xai"
@@ -280,18 +287,19 @@ def _run_training(
                     ModelClass, f"sqlite:///{(ROOT / 'optuna.db').as_posix()}", study_name, seed, base_params
                 )
                 logger.info(f"Starting {trials} HPO trials for {model_name}...")
-                best_params = tuner.optimize(
-                    X, y,
-                    n_trials=trials,
-                    prepared_folds=hpo_folds,
-                    timeout=params["hpo"]["timeout"],
-                    cv_kwargs=dict(
-                        n_splits=params["hpo"]["n_splits"],
-                        seed=seed,
-                        early_stopping_rounds=train_cfg["early_stopping_rounds"],
-                        es_fraction=train_cfg["early_stopping_fraction"],
-                    ),
-                )
+                with training_stage(model_name, mode, "HPO"):
+                    best_params = tuner.optimize(
+                        X, y,
+                        n_trials=trials,
+                        prepared_folds=hpo_folds,
+                        timeout=params["hpo"]["timeout"],
+                        cv_kwargs=dict(
+                            n_splits=params["hpo"]["n_splits"],
+                            seed=seed,
+                            early_stopping_rounds=train_cfg["early_stopping_rounds"],
+                            es_fraction=train_cfg["early_stopping_fraction"],
+                        ),
+                    )
                 logger.info(f"Best params found: {best_params}")
         else:
             logger.info("Skipping HPO, using default parameters.")
@@ -309,14 +317,18 @@ def _run_training(
             })
 
             cv_model = ModelClass(params=best_params)
-            cv = cv_model.cross_validate(
-                X, y,
-                prepared_folds=cv_folds,
-                n_splits=params["cv"]["n_splits"],
-                seed=seed,
-                early_stopping_rounds=train_cfg["early_stopping_rounds"],
-                es_fraction=train_cfg["early_stopping_fraction"],
-            )
+            with training_stage(model_name, mode, "final cross-validation"), Progress(
+                "Final CV folds", params["cv"]["n_splits"]
+            ) as cv_progress:
+                cv = cv_model.cross_validate(
+                    X, y,
+                    prepared_folds=cv_folds,
+                    n_splits=params["cv"]["n_splits"],
+                    seed=seed,
+                    early_stopping_rounds=train_cfg["early_stopping_rounds"],
+                    es_fraction=train_cfg["early_stopping_fraction"],
+                    progress_callback=lambda *_: cv_progress.update(),
+                )
             metrics = compute_all_metrics(y.values, cv.oof, prefix="final_oof_")
             logger.info(
                 f"OOF ROC-AUC={metrics['final_oof_roc_auc']:.4f} | "
@@ -334,74 +346,79 @@ def _run_training(
             final_params = cv_model.refit_params(cv)
             mlflow.log_params(final_params)
             logger.info("Training final model on the whole train set")
-            builder = FeatureBuilder(base=base)
-            builder.params = params
-            builder.fit(tables, ids)
-            full_features = builder.transform(tables, ids)
-            feature_cols, importance = select_features_ridge(full_features, y, params['features']['top_n'])
-            X = full_features[feature_cols].astype(np.float64)
-            X_holdout = builder.transform(tables, holdout_df.SK_ID_CURR.to_numpy())[feature_cols].astype(np.float64)
-            X_test = builder.transform(tables, test_df.SK_ID_CURR.to_numpy())[feature_cols].astype(np.float64)
-            top_features = [f for f in importance.feature if f in feature_cols][:params['monitoring']['psi_top_k']]
-            joblib.dump(builder, model_dir / 'feature_builder.joblib')
-            (model_dir / 'selected_features.json').write_text(json.dumps(feature_cols, indent=2))
-            importance.to_csv(model_dir / 'feature_importance.csv', index=False)
-            (model_dir / 'preparation_fingerprint.txt').write_text(fingerprint)
-            final_model = ModelClass(params=final_params).fit(X, y)
+            with training_stage(model_name, mode, "final fit"):
+                builder = FeatureBuilder(base=base)
+                builder.params = params
+                builder.fit(tables, ids)
+                full_features = builder.transform(tables, ids)
+                feature_cols, importance = select_features_ridge(full_features, y, params['features']['top_n'])
+                X = full_features[feature_cols].astype(np.float64)
+                X_holdout = builder.transform(tables, holdout_df.SK_ID_CURR.to_numpy())[feature_cols].astype(np.float64)
+                X_test = builder.transform(tables, test_df.SK_ID_CURR.to_numpy())[feature_cols].astype(np.float64)
+                top_features = [f for f in importance.feature if f in feature_cols][:params['monitoring']['psi_top_k']]
+                joblib.dump(builder, model_dir / 'feature_builder.joblib')
+                (model_dir / 'selected_features.json').write_text(json.dumps(feature_cols, indent=2))
+                importance.to_csv(model_dir / 'feature_importance.csv', index=False)
+                (model_dir / 'preparation_fingerprint.txt').write_text(fingerprint)
+                final_model = ModelClass(params=final_params).fit(X, y)
 
-            # The only evaluation on the holdout
-            p_holdout = final_model.predict_proba(X_holdout)
-            metrics |= compute_all_metrics(y_holdout.values, p_holdout, prefix="holdout_")
-            business = evaluate_threshold(
-                y_holdout.values, p_holdout, thresholds["best_business_threshold"], fn_cost, fp_cost
-            )
-            holdout_business = {f"holdout_{k}": float(v) for k, v in business.items()}
-            mlflow.log_metrics(holdout_business)
-            metrics |= holdout_business
-            metrics |= _log_guardrails(
-                holdout_df, y_holdout.values, p_holdout,
-                thresholds["best_business_threshold"], params["fairness"]["min_group_size"],
-                model_dir / "guardrails",
-            )
-            # Out-of-fold scores are the train reference: the refit model has seen its own train rows
-            metrics |= _log_drift(
-                X, X_test, top_features, cv.oof, final_model.predict_proba(X_test),
-                params["monitoring"]["psi_alert"], model_dir / "monitoring",
-            )
-            metrics = {k: float(v) for k, v in metrics.items()}
-            logger.info(
-                f"Holdout ROC-AUC={metrics['holdout_roc_auc']:.4f} | "
-                f"business loss={metrics['holdout_business_loss']:.1f}"
-            )
+            with training_stage(model_name, mode, "evaluation"):
+                # The only evaluation on the holdout
+                p_holdout = final_model.predict_proba(X_holdout)
+                metrics |= compute_all_metrics(y_holdout.values, p_holdout, prefix="holdout_")
+                business = evaluate_threshold(
+                    y_holdout.values, p_holdout, thresholds["best_business_threshold"], fn_cost, fp_cost
+                )
+                holdout_business = {f"holdout_{k}": float(v) for k, v in business.items()}
+                mlflow.log_metrics(holdout_business)
+                metrics |= holdout_business
+                metrics |= _log_guardrails(
+                    holdout_df, y_holdout.values, p_holdout,
+                    thresholds["best_business_threshold"], params["fairness"]["min_group_size"],
+                    model_dir / "guardrails",
+                )
+                # Out-of-fold scores are the train reference: the refit model has seen its own train rows
+                metrics |= _log_drift(
+                    X, X_test, top_features, cv.oof, final_model.predict_proba(X_test),
+                    params["monitoring"]["psi_alert"], model_dir / "monitoring",
+                )
+                metrics = {k: float(v) for k, v in metrics.items()}
+                logger.info(
+                    f"Holdout ROC-AUC={metrics['holdout_roc_auc']:.4f} | "
+                    f"business loss={metrics['holdout_business_loss']:.1f}"
+                )
 
-            log_explanations(final_model, X, xai_dir, seed)
+            with training_stage(model_name, mode, "SHAP"):
+                log_explanations(final_model, X, xai_dir, seed)
 
-            registered_name = f"credit_scoring_{model_name}{suffix}" if register else None
-            model_info = mlflow.sklearn.log_model(
-                sk_model=final_model,
-                name="model",
-                input_example=X.head(5),
-                pyfunc_predict_fn="predict_proba",
-                serialization_format=mlflow.sklearn.SERIALIZATION_FORMAT_CLOUDPICKLE,  # skops rejects custom classes
-                registered_model_name=registered_name,
-            )
-            if register:
-                version = _register_challenger(model_info, registered_name)
-                logger.info(f"Registered {registered_name} v{version} with alias '{CHALLENGER_ALIAS}'")
+            with training_stage(model_name, mode, "save results"):
+                registered_name = f"credit_scoring_{model_name}{suffix}" if register else None
+                model_info = mlflow.sklearn.log_model(
+                    sk_model=final_model,
+                    name="model",
+                    input_example=X.head(5),
+                    pyfunc_predict_fn="predict_proba",
+                    # skops rejects custom classes
+                    serialization_format=mlflow.sklearn.SERIALIZATION_FORMAT_CLOUDPICKLE,
+                    registered_model_name=registered_name,
+                )
+                if register:
+                    version = _register_challenger(model_info, registered_name)
+                    logger.info(f"Registered {registered_name} v{version} with alias '{CHALLENGER_ALIAS}'")
 
-            model_path = model_dir / "model.joblib"
-            joblib.dump(final_model, model_path)
-            (model_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
-            mlflow.log_artifact(str(model_path), artifact_path="model_backup")
-            # Background uses training rows only; preserve order and dtypes.
-            X.sample(min(params["explainability"]["background_samples"], len(X)), random_state=seed).to_parquet(
-                model_dir / "shap_background.parquet"
-            )
-            mlflow.log_metrics(metrics)
-            from src.models.bundle import REQUIRED, export_bundle
-            for name in REQUIRED[:5]:
-                mlflow.log_artifact(str(model_dir / name), artifact_path="inference_state")
-            export_bundle(mlflow.active_run().info.run_id, model_dir / "bundle", params)
+                model_path = model_dir / "model.joblib"
+                joblib.dump(final_model, model_path)
+                (model_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
+                mlflow.log_artifact(str(model_path), artifact_path="model_backup")
+                # Background uses training rows only; preserve order and dtypes.
+                X.sample(min(params["explainability"]["background_samples"], len(X)), random_state=seed).to_parquet(
+                    model_dir / "shap_background.parquet"
+                )
+                mlflow.log_metrics(metrics)
+                from src.models.bundle import REQUIRED, export_bundle
+                for name in REQUIRED[:5]:
+                    mlflow.log_artifact(str(model_dir / name), artifact_path="inference_state")
+                export_bundle(mlflow.active_run().info.run_id, model_dir / "bundle", params)
 
             logger.info(f"The pipeline for {model_name}{suffix} is successfully completed!")
     return metrics

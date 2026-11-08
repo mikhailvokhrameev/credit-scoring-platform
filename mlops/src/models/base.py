@@ -111,6 +111,7 @@ class BaseModel(abc.ABC):
         early_stopping_rounds: int,
         es_fraction: float,
         prepared_folds=None,
+        progress_callback=None,
     ) -> 'CVResult':
         """
         Executes Stratified K-Fold cross-validation and generates Out-Of-Fold (OOF)
@@ -181,6 +182,8 @@ class BaseModel(abc.ABC):
             fold_auc.append(auc)
             fold_pr_auc.append(pr_auc)
 
+            if progress_callback is not None:
+                progress_callback(fold + 1, auc, pr_auc)
             logger.info(f"Fold {fold + 1} | ROC AUC: {auc:.4f} | PR AUC: {pr_auc:.4f}")
             if log_to_mlflow:
                 mlflow.log_metrics({f"fold_{fold+1}_auc": auc, f"fold_{fold+1}_pr_auc": pr_auc})

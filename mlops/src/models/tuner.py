@@ -10,6 +10,7 @@ from optuna.trial import TrialState
 
 from src.config import stable_hash
 from src.models.base import BaseModel
+from src.models.progress import Progress
 
 logger = logging.getLogger(__name__)
 
@@ -78,14 +79,21 @@ class OptunaHPOTuner:
                     trial.set_user_attr("params", params)
                     mlflow.log_params(params)
                     model = self.model_class(params)
-                    return model.cross_validate(X, y, **cv_kwargs).mean_auc
+                    with Progress(f"Trial {trial.number} CV folds", cv_kwargs["n_splits"]) as folds:
+                        return model.cross_validate(
+                            X, y, **dict(cv_kwargs, progress_callback=lambda *_: folds.update())
+                        ).mean_auc
                 except Exception as e:
                     logger.exception(f"Trial {trial.number} failed")
                     trial.set_user_attr("error", f"{type(e).__name__}: {e}")
                     mlflow.set_tag("status", "failed")
                     raise
 
-        self.study.optimize(objective, n_trials=n_trials, timeout=timeout, catch=(Exception,))
+        with Progress("HPO trials", n_trials) as trials_progress:
+            self.study.optimize(
+                objective, n_trials=n_trials, timeout=timeout, catch=(Exception,),
+                callbacks=[lambda study, trial: trials_progress.update()],
+            )
 
         if not any(t.state == TrialState.COMPLETE for t in self.study.trials):
             msg = next((t.user_attrs["error"] for t in self.study.trials if "error" in t.user_attrs), "unknown")

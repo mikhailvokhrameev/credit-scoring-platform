@@ -383,3 +383,23 @@ Models trained in this repository formed the core of **[LoanSight](https://githu
 LoanSight loads artifacts exported here, retrieves client data from a database, runs the selected model, and returns default probability along with a human-readable risk label (Low / Medium / High) and an interactive **SHAP waterfall chart**. The service supports side-by-side comparison of two models, manual feature overriding ("what-if" analysis), multi-currency, and experiment history.
 
 Thus, **this repository is the research and training engine**, while LoanSight serves as the product frontend wrapper around the resulting models.
+
+### Training progress
+
+Training reports data loading, fold preparation, hyperparameter search, final
+cross-validation, refit, evaluation, SHAP and artifact saving with elapsed times.
+In an interactive terminal, progress bars count prepared folds, trials in the
+current Optuna invocation, and CV folds. Redirected output uses ordinary log
+lines without terminal control characters. A single model fit has no estimated
+percentage and can take a long time between updates. MLflow remains the source
+of saved experiment metrics and artifacts.
+
+```sh
+python -m src.models.train --model logreg
+# From the repository root:
+make train-all
+```
+
+A resumed Optuna study displays only the trials requested in the current run;
+a timeout can end it before the displayed total. Changes to feature preparation
+source files change the preparation fingerprint and may start a new study.
