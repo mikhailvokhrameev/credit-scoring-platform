@@ -1,8 +1,9 @@
 **/.venv
 **/__pycache__
 **/.git
-**/data
-**/artifacts
+mlops/data/
+mlops/artifacts/
+artifacts/
 **/*.db
 **/node_modules
 **/.env
