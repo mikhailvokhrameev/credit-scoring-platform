@@ -1,6 +1,7 @@
 """Read-only smoke for a running, initially empty platform stack; never removes volumes."""
 import subprocess
 import urllib.request
+import urllib.error
 import os
 
 
@@ -21,6 +22,12 @@ except urllib.error.HTTPError as exc:
 else:
     raise AssertionError('Expected no-release readiness 503; use this smoke on a fresh stack')
 """)
+try:
+    urllib.request.urlopen(f"http://127.0.0.1:{os.getenv('BACKEND_PORT', '8000')}/api/models/", timeout=10)
+except urllib.error.HTTPError as exc:
+    assert exc.code == 503
+else:
+    raise AssertionError("Django must expose serving unavailability without a release")
 for name, default, path in [("MLFLOW_PORT", "5000", "/health"), ("FRONTEND_PORT", "5173", "/")]:
     with urllib.request.urlopen(f"http://127.0.0.1:{os.getenv(name, default)}{path}", timeout=10) as response:
         assert response.status == 200
