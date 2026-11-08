@@ -1,0 +1,102 @@
+schema: '2.0'
+stages:
+  prepare:
+    cmd: python -m src.data.loader
+    deps:
+    - path: data/raw
+      hash: md5
+      md5: be145c3854454ad97fd16454f9aed966.dir
+      size: 2684261617
+      nfiles: 10
+    - path: src/config.py
+      hash: md5
+      md5: 2c7245c928f167d6043abc85d39c28f5
+      size: 1208
+    - path: src/data/loader.py
+      hash: md5
+      md5: 5f78afb26036e9c529824039b7deb73f
+      size: 1609
+    outs:
+    - path: data/cache
+      hash: md5
+      md5: 4b986a80c361ea3e03500d1932c5ba00.dir
+      size: 688113526
+      nfiles: 8
+  split:
+    cmd: python -m src.data.split
+    deps:
+    - path: data/cache/application_train.parquet
+      hash: md5
+      md5: 33d873a62dd1a0f145eb9abf197b546c
+      size: 22370001
+    - path: src/config.py
+      hash: md5
+      md5: 2c7245c928f167d6043abc85d39c28f5
+      size: 1208
+    - path: src/data/split.py
+      hash: md5
+      md5: 4ceac89cc149b3f791409e7673dfd477
+      size: 2067
+    params:
+      params.yaml:
+        data.holdout_size: 0.15
+        seed: 42
+    outs:
+    - path: data/processed/holdout_ids.json
+      hash: md5
+      md5: 6c7cfacc4cfcc40dd3c0521382990e88
+      size: 369016
+  features:
+    cmd: python -m src.features.pipeline
+    deps:
+    - path: data/cache
+      hash: md5
+      md5: 4b986a80c361ea3e03500d1932c5ba00.dir
+      size: 688113526
+      nfiles: 8
+    - path: data/processed/holdout_ids.json
+      hash: md5
+      md5: 6c7cfacc4cfcc40dd3c0521382990e88
+      size: 369016
+    - path: src/config.py
+      hash: md5
+      md5: 2c7245c928f167d6043abc85d39c28f5
+      size: 1208
+    - path: src/data
+      hash: md5
+      md5: 0b3100f54b2a95d778d356551be0c1cc.dir
+      size: 33781
+      nfiles: 6
+    - path: src/features
+      hash: md5
+      md5: 868b00ff14c5e4336fd3114991556066.dir
+      size: 89606
+      nfiles: 25
+    params:
+      params.yaml:
+        features:
+          top_n: 300
+          cardinality_threshold: 10
+          exclude:
+          - CODE_GENDER
+          protected:
+          - CODE_GENDER
+          - DAYS_BIRTH
+        seed: 42
+    outs:
+    - path: data/processed/holdout_features.parquet
+      hash: md5
+      md5: 0d625b02e18667df52fc05e2e28b6005
+      size: 3996952
+    - path: data/processed/tables.joblib
+      hash: md5
+      md5: 8c0c4cd9bf8b29f37d2643163c249ea7
+      size: 3161734977
+    - path: data/processed/test_features.parquet
+      hash: md5
+      md5: cc89787d564e20adb821182a5e174798
+      size: 4247404
+    - path: data/processed/train_features.parquet
+      hash: md5
+      md5: df51698b072a019f2168a6f8524c835b
+      size: 19247086

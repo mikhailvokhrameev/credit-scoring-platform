@@ -4,22 +4,28 @@ Task 12 is prepared, not executed. No real model was trained, no real holdout wa
 scored, no promotion was run and no release was activated. The full training
 cycle, gate outcomes, snapshots, release and training `dvc.lock` are still pending.
 
-## Stop before preparing a split
+## New holdout split
+
+A **new** stratified holdout was created on 2026-11-08 with seed `42` and
+`data.holdout_size: 0.15` from the verified raw data. The previously used
+`holdout_ids.json` was unavailable in the original repository, backup and MLflow;
+there is no evidence that this split matches an earlier one. Do not present it as
+an independently retained historical holdout or assume previous evaluations were
+independent of these IDs.
+
+The split contains 46,127 unique IDs, with 261,384 unique training IDs out of
+307,511 original rows. The sets are disjoint, cover the input, and labels match
+the raw input. The `holdout_ids.json` SHA-256 is
+`a323ce11501eaa55618c51eafab55173bb39308542752f07f1171d72d5305d74`.
+It remained unchanged after `prepare`, `split` and `features`; no model was fit
+or holdout scored. `mlops/dvc.lock` records those stages; train and demo stages
+remain pending. Keep the private ID file and its checksum available separately.
 
 Ten raw files (2,684,261,617 bytes) were independently copied into `mlops/data/raw`
 and SHA-256 checked against the source before and after copying. Checksums are in
 `raw-sha256.json`; `mlops/data/raw.dvc` records the dataset. The new repository uses
 its own `mlops/.dvc/cache`, `cache.type=copy`; neither source data nor its cache is
 shared through writable hardlinks. No DVC remote is configured.
-
-**The original `data/processed/holdout_ids.json` is missing.** Neither the source
-repository, its complete Task 1 backup, its model/MLflow artifact trees nor its
-read-only MLflow database exposed a retained split or a split hash. Historical
-train/test feature files are not evidence of a holdout. Preparation stopped
-before `split`, features, model fitting or real holdout evaluation. Supply the
-retained split from the machine where it was created, or explicitly resolve that
-no previous split exists and authorize the first split. Do not silently create a
-replacement or claim a newly generated split was retained.
 
 ## Move to the GPU machine
 
@@ -28,9 +34,9 @@ archive, plus `mlops/data/raw` separately over a trusted channel (for example
 `rsync -a --copy-links SOURCE/mlops/data/raw/ TARGET/mlops/data/raw/`). A Git clone
 alone has no raw data, cache, virtual environment or model artifacts. Do not copy
 the source repositories' MLflow/Optuna databases, historical models, secrets or
-`.venv`. Copy a recovered `holdout_ids.json` separately and preserve its SHA-256
-on both machines; the JSON IDs stay out of Git. Keep its original provenance and
-parameters alongside the private transfer.
+`.venv`. Copy `mlops/data/processed/holdout_ids.json` separately and verify its SHA-256
+on both machines; the JSON IDs stay out of Git. Keep the new split provenance
+and parameters alongside the private transfer.
 
 On the destination install uv, Python 3.10, Docker Compose and the appropriate
 NVIDIA driver/GPU runtime. From the new repository root:
@@ -57,40 +63,33 @@ uv run --locked dvc add data/raw
 uv run --locked dvc dag
 ```
 
-Do not execute the remaining commands until the missing retained split is
-resolved. For a recovered split, first run `uv run --locked dvc repro prepare`,
-then verify compatibility *before installing it* (replace the private input path):
+Transfer the new `holdout_ids.json` to `mlops/data/processed/holdout_ids.json`
+before running DVC. Verify it without replacing it:
 
 ```sh
-uv run --locked python - /private/path/holdout_ids.json <<'PY'
-import json, sys
+mkdir -p data/processed
+# Copy the private file into data/processed/holdout_ids.json first.
+uv run --locked python - <<'PY'
+import hashlib
 from pathlib import Path
-import pandas as pd
-from src.config import load_params
-from src.data.split import make_holdout_ids
-p = load_params()
-frame = pd.read_parquet('data/cache/application_train.parquet')
-expected = make_holdout_ids(frame.SK_ID_CURR, frame.TARGET, p['data']['holdout_size'], p['seed']).tolist()
-retained_path = Path(sys.argv[1])
-retained = json.loads(retained_path.read_text())
-assert retained == expected, 'STOP: retained split differs from raw data/current params'
-target = Path('data/processed/holdout_ids.json')
-assert not target.exists() or target.read_bytes() == retained_path.read_bytes(), 'STOP: destination differs'
-target.parent.mkdir(parents=True, exist_ok=True)
-target.write_bytes(retained_path.read_bytes())
-print('Retained split verified and installed; preserve its transfer SHA-256')
+p = Path('data/processed/holdout_ids.json')
+expected = 'a323ce11501eaa55618c51eafab55173bb39308542752f07f1171d72d5305d74'
+assert hashlib.sha256(p.read_bytes()).hexdigest() == expected, 'STOP: holdout missing or altered'
+print('New holdout checksum verified')
+PY
+uv run --locked dvc repro features
+uv run --locked python - <<'PY'
+import hashlib
+from pathlib import Path
+p = Path('data/processed/holdout_ids.json')
+assert hashlib.sha256(p.read_bytes()).hexdigest() == 'a323ce11501eaa55618c51eafab55173bb39308542752f07f1171d72d5305d74', 'STOP: holdout changed'
+print('New holdout unchanged after preparation')
 PY
 ```
 
-A mismatch requires investigation, never overwriting IDs. Preserve the exact
-retained bytes and their checksum outside the repository. With a verified
-retained split use `uv run --locked dvc commit split` to record its state, then
-`uv run --locked dvc repro features`. Confirm the holdout SHA-256 is unchanged.
-If the operator instead explicitly authorized a first split, run
-`uv run --locked dvc repro split features`, record the generated ID checksum and
-its status as a new split before any fitting. On either path use seed 42,
-holdout fraction .15, top_n 300, HPO 3 folds/30 trials/3600s and final CV 5 folds
-from the committed `params.yaml`. Do not tune these after viewing holdout results.
+Preserve the exact file and checksum in a private backup. On either machine use
+seed 42, holdout fraction .15, top_n 300, HPO 3 folds/30 trials/3600s and final
+CV 5 folds from `params.yaml`. Do not tune these after viewing holdout results.
 
 ## Tracking and device selection
 
@@ -118,7 +117,7 @@ presence of `nvidia-smi` alone. uv does not install system GPU drivers. Preserve
 build flags, toolchain/runtime) and managed through uv, never ad-hoc pip installs.
 A failed GPU startup is a failed run, not a successful result; do not swallow it.
 
-After resolving the split and preparing features, **the user runs** from `mlops`:
+After transferring and verifying the split and preparing features, **the user runs** from `mlops`:
 
 ```sh
 export MLFLOW_TRACKING_URI=http://127.0.0.1:5000  # or the private forwarded URL
