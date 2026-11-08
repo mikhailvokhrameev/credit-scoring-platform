@@ -61,7 +61,13 @@ services:
   frontend:
     build: ./apps/loansight/frontend
     ports: ["127.0.0.1:${FRONTEND_PORT:-5173}:5173"]
-    depends_on: [backend]
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173').then(r => {if (!r.ok) process.exit(1)}).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
   training:
     profiles: [training]
     build:
