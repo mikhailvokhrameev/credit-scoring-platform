@@ -13,8 +13,7 @@ node_modules/
 dist/
 /artifacts/
 !**/*.md
-!docs/specs/
-!docs/plans/
+docs/superpowers/
 
 # Frontend browser test outputs
 playwright-report/
