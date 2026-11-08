@@ -1,6 +1,7 @@
 """Single source of truth for tunable constants (seeds, costs, paths, MLflow)."""
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,9 @@ def load_params(path: Path | None = None) -> dict:
     missing = [s for s in REQUIRED_SECTIONS if s not in params]
     if missing:
         raise KeyError(f"Missing required section(s) {missing} in {path}")
+    tracking_uri = os.environ.get("MLFLOW_TRACKING_URI")
+    if tracking_uri:
+        params["mlflow"]["tracking_uri"] = tracking_uri
     return params
 
 

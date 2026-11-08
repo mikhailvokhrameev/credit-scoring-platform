@@ -1,0 +1,80 @@
+name: credit-scoring-platform
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: platform
+      POSTGRES_USER: platform
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-platform-password}
+    ports: ["127.0.0.1:${POSTGRES_PORT:-55432}:5432"]
+    volumes: ["postgres_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U platform -d platform"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  mlflow:
+    build:
+      context: .
+      dockerfile: services/serving/Dockerfile
+    working_dir: /workspace/mlops
+    command: ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000", "--backend-store-uri", "sqlite:////metadata/mlflow.db", "--serve-artifacts", "--artifacts-destination", "/artifacts", "--default-artifact-root", "mlflow-artifacts:/", "--allowed-hosts", "mlflow:5000,localhost:*,127.0.0.1:*"]
+    ports: ["127.0.0.1:${MLFLOW_PORT:-5000}:5000"]
+    volumes: ["mlflow_metadata:/metadata", "mlflow_artifacts:/artifacts"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  serving:
+    build:
+      context: .
+      dockerfile: services/serving/Dockerfile
+    environment:
+      SERVING_RELEASE_MANIFEST: /releases/active/release.json
+    volumes: ["./artifacts/releases:/releases:ro"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  backend:
+    build: ./apps/loansight/backend
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-local-development-only-change-before-sharing}
+      DEBUG: "true"
+      POSTGRES_DB: platform
+      POSTGRES_USER: platform
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-platform-password}
+      POSTGRES_HOST: postgres
+      SERVING_URL: http://serving:8000
+    command: ["sh", "-c", "python manage.py migrate --noinput && python manage.py runserver 0.0.0.0:8000 --noreload"]
+    ports: ["127.0.0.1:${BACKEND_PORT:-8000}:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      serving: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 8000), timeout=3).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  frontend:
+    build: ./apps/loansight/frontend
+    ports: ["127.0.0.1:${FRONTEND_PORT:-5173}:5173"]
+    depends_on: [backend]
+  training:
+    profiles: [training]
+    build:
+      context: .
+      dockerfile: services/serving/Dockerfile
+    working_dir: /workspace/mlops
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    volumes: ["./mlops/data:/workspace/mlops/data", "./mlops/artifacts:/workspace/mlops/artifacts"]
+    depends_on:
+      mlflow: {condition: service_healthy}
+    command: ["python", "-m", "src.models.train", "--help"]
+volumes:
+  postgres_data:
+  mlflow_metadata:
+  mlflow_artifacts:

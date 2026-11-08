@@ -6,7 +6,9 @@ COPY package*.json ./
 
 RUN npm ci
 
-COPY . .
+COPY index.html vite.config.js postcss.config.js tailwind.config.js ./
+COPY src/ src/
+
 
 EXPOSE 5173
 

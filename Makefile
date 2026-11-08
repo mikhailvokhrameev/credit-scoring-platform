@@ -15,3 +15,18 @@ check-frontend:
 smoke:
 	cd mlops && uv sync --locked --group dev
 	$(MAKE) -C mlops smoke
+
+.PHONY: infra-up up down train-all deploy-models integration
+infra-up:
+	docker compose up -d --build --wait postgres mlflow
+up:
+	docker compose up -d --build --wait postgres mlflow serving backend frontend
+down:
+	docker compose down
+train-all:
+	cd mlops && MLFLOW_TRACKING_URI=$${MLFLOW_TRACKING_URI:-http://127.0.0.1:5000} uv run --locked dvc repro train@logreg train@lgbm train@xgb train@catboost
+deploy-models:
+	@echo "Release producer is pending Task 12; no release has been activated." >&2
+	@exit 1
+integration:
+	python3 scripts/infrastructure_smoke.py

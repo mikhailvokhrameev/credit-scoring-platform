@@ -38,3 +38,11 @@ def test_no_hardcoded_seed_in_src():
         if re.search(r"random_state\s*=\s*42|seed\s*=\s*42|fn_cost\s*=\s*10", p.read_text())
     ]
     assert hits == []
+
+
+def test_tracking_uri_environment_override_is_not_persisted(monkeypatch, tmp_path):
+    uri = f"sqlite:///{tmp_path / 'tracking.db'}"
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
+    assert load_params()["mlflow"]["tracking_uri"] == uri
+    monkeypatch.delenv("MLFLOW_TRACKING_URI")
+    assert load_params()["mlflow"]["tracking_uri"] != uri
