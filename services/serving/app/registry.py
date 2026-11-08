@@ -18,7 +18,7 @@ import joblib
 import pandas as pd
 from pydantic import Field
 from src.evaluation.explainer import ModelExplainer
-from src.features.scenarios import build_scenario_features
+from src.features.snapshot import validate_snapshot
 from src.models.bundle import REQUIRED, validate_bundle
 
 from .schemas import ClosedModel, ModelRef
@@ -148,71 +148,9 @@ class Registry:
                     raise ValueError("Release run ID differs from bundle")
                 snapshot_dir = confined(path.parent, entry.snapshot)
                 verified(snapshot_dir, "manifest.json", entry.snapshot_checksum)
-                snapshot = json.loads((snapshot_dir / "manifest.json").read_text())
-                if (
-                    snapshot.get("snapshot_version") != 1
-                    or snapshot.get("source") != "application_test"
-                ):
-                    raise ValueError("Unsupported demonstration snapshot")
-                for name in ("feature_set_id", "preprocessing_id"):
-                    if snapshot.get(name) != bundle.metadata[name]:
-                        raise ValueError(f"Snapshot {name} differs from bundle")
-                if (
-                    snapshot.get("run_id") != entry.run_id
-                    or snapshot.get("schema") != bundle.schema
-                ):
-                    raise ValueError(
-                        "Snapshot run or ordered schema differs from bundle"
-                    )
-                names = {"application.parquet", "history.parquet", "features.parquet"}
-                if set(snapshot["checksums"]) != names:
-                    raise ValueError("Incomplete snapshot checksums")
-                frames = {
-                    name: pd.read_parquet(
-                        verified(snapshot_dir, name, snapshot["checksums"][name])
-                    )
-                    for name in names
-                }
-                application, history, features = (
-                    frames[n]
-                    for n in (
-                        "application.parquet",
-                        "history.parquet",
-                        "features.parquet",
-                    )
+                snapshot, application, history, features = validate_snapshot(
+                    snapshot_dir, bundle.metadata, bundle.schema, bundle.builder
                 )
-                if (
-                    "TARGET" in application
-                    or "TARGET" in history
-                    or "TARGET" in features
-                ):
-                    raise ValueError("TARGET forbidden in demonstration snapshot")
-                if (
-                    "SK_ID_CURR" not in application
-                    or application.empty
-                    or application.SK_ID_CURR.duplicated().any()
-                ):
-                    raise ValueError("Invalid snapshot client IDs")
-                if not pd.api.types.is_integer_dtype(application.SK_ID_CURR):
-                    raise ValueError("Snapshot client IDs must be integers")
-                if "SK_ID_CURR" not in history or history.SK_ID_CURR.duplicated().any():
-                    raise ValueError("Invalid history client IDs")
-                if not set(history.SK_ID_CURR).issubset(set(application.SK_ID_CURR)):
-                    raise ValueError("History outside snapshot cohort")
-                expected = build_scenario_features(
-                    application, {}, bundle.builder, history
-                )
-                schema_names = [column["name"] for column in bundle.schema]
-                schema_types = {
-                    column["name"]: column["dtype"] for column in bundle.schema
-                }
-                expected = expected[schema_names].astype(schema_types)
-                try:
-                    pd.testing.assert_frame_equal(expected, features)
-                except AssertionError as exc:
-                    raise ValueError(
-                        "Snapshot feature schema/values differ from fitted runtime"
-                    ) from exc
                 views[key] = ModelView(
                     entry, bundle, application, history, features, snapshot["presets"]
                 )

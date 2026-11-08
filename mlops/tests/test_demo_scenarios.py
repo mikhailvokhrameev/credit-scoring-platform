@@ -155,3 +155,25 @@ def test_holdout_and_train_overlap_rejected(source, tables, tmp_path, monkeypatc
     tables["application_test"]["SK_ID_CURR"] = 1
     with pytest.raises(ValueError, match="overlap"):
         export_demo_snapshot(bundle, tables, tmp_path / "bad")
+
+
+def test_snapshot_honors_resolved_demo_config(source, tables, tmp_path, monkeypatch):
+    import mlflow
+
+    import src.features.export_demo as demo
+
+    state, X = source
+    wrapper = MODEL_REGISTRY['logreg']().fit(X, np.array([0, 1]))
+    run = publish(state, wrapper)
+    bundle = export_bundle(run, tmp_path / 'bundle', {'mlflow': {'tracking_uri': mlflow.get_tracking_uri()}})
+    holdout = tmp_path / 'custom-holdout.json'
+    holdout.write_text('[99]')
+    tables['application_test'] = tables['application_test'].drop(columns='TARGET')
+    tables['application_test'] = pd.concat([tables['application_test']] * 3, ignore_index=True)
+    tables['application_test']['SK_ID_CURR'] = [5, 3, 4]
+    # A passed resolved config must not consult defaults, including its holdout path.
+    monkeypatch.setattr(demo, 'load_params', lambda: pytest.fail('Default config consulted'))
+    output = export_demo_snapshot(
+        bundle, tables, tmp_path / 'custom', demo_config={'max_clients': 1, 'holdout_ids': str(holdout)}
+    )
+    assert pd.read_parquet(output / 'application.parquet').SK_ID_CURR.tolist() == [3]

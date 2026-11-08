@@ -9,9 +9,11 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import joblib
 from mlflow.tracking import MlflowClient
 
 from src.config import ROOT, load_params
+from src.features.snapshot import validate_snapshot
 from src.models.bundle import validate_bundle
 from src.models.promote import _alias_version
 
@@ -43,20 +45,10 @@ def _validate(candidate):
         raise ValueError('Missing or invalid business threshold')
     if metadata['provenance']['run_id'] != candidate['run_id'] or thresholds != metadata['thresholds']:
         raise ValueError('Bundle provenance/threshold mismatch')
-    manifest = json.loads((snapshot / 'manifest.json').read_text())
-    if manifest.get('source') != 'application_test' or manifest.get('snapshot_version') != 1:
-        raise ValueError('Snapshot source/version mismatch')
-    for key, expected in [('run_id', candidate['run_id']), ('feature_set_id', metadata['feature_set_id']),
-                          ('preprocessing_id', metadata['preprocessing_id']),
-                          ('schema', json.loads((bundle / 'schema.json').read_text()))]:
-        if manifest.get(key) != expected:
-            raise ValueError(f'Snapshot {key} mismatch')
-    names = {'application.parquet', 'history.parquet', 'features.parquet'}
-    if set(manifest['checksums']) != names:
-        raise ValueError('Snapshot checksums incomplete')
-    for name in names:
-        if checksum(snapshot / name) != manifest['checksums'][name]:
-            raise ValueError(f'Snapshot checksum mismatch: {name}')
+    manifest, *_ = validate_snapshot(
+        snapshot, metadata, json.loads((bundle / 'schema.json').read_text()),
+        joblib.load(bundle / 'feature_builder.joblib'),
+    )
     metrics = metadata['metrics']
     for name in ('final_oof_business_loss', 'final_oof_roc_auc'):
         if name not in metrics or not math.isfinite(metrics[name]):
@@ -143,7 +135,7 @@ def main():
             if run.info.status != 'FINISHED':
                 raise ValueError('Approved run must be FINISHED')
             bundle = Path(client.download_artifacts(version['run_id'], 'bundle', str(directory)))
-            snapshot = export_demo_snapshot(bundle, tables, directory / 'snapshot')
+            snapshot = export_demo_snapshot(bundle, tables, directory / 'snapshot', demo_config=demo)
             candidates.append({**version, 'bundle': bundle, 'snapshot': snapshot})
         path = assemble_release(candidates, ROOT / config['output_dir'], args.release_id, args.activate)
         print(path)

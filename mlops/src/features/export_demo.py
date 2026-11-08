@@ -11,10 +11,12 @@ from src.config import ROOT, load_params
 from src.models.bundle import validate_bundle
 
 
-def export_demo_snapshot(bundle_dir: Path, tables: dict[str, pd.DataFrame], output_dir: Path) -> Path:
+def export_demo_snapshot(
+    bundle_dir: Path, tables: dict[str, pd.DataFrame], output_dir: Path, *, demo_config: dict | None = None
+) -> Path:
     metadata = validate_bundle(bundle_dir)
     builder = joblib.load(Path(bundle_dir) / "feature_builder.joblib")
-    config = load_params()["demo"]
+    config = load_params()["demo"] if demo_config is None else demo_config
     application = tables["application_test"].copy()
     if "TARGET" in application:
         raise ValueError("TARGET must not occur in Kaggle application_test")
@@ -75,7 +77,7 @@ def main():
 
     config = load_params()["demo"]
     tables = DataLoader(raw_dir=str(ROOT / config["raw_dir"]), cache_dir=str(ROOT / config["cache_dir"])).load_all()
-    export_demo_snapshot(ROOT / config["bundle_dir"], tables, ROOT / config["output_dir"])
+    export_demo_snapshot(ROOT / config["bundle_dir"], tables, ROOT / config["output_dir"], demo_config=config)
 
 
 if __name__ == "__main__":
