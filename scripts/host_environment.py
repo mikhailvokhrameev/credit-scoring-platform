@@ -26,11 +26,23 @@ def train_all():
     )
 
 
+def release(args, *, local_mlflow=False):
+    environment = {**os.environ, **host_environment()}
+    if local_mlflow:
+        database = ROOT / 'mlops' / 'mlflow.db'
+        if not database.is_file():
+            raise FileNotFoundError(f'Local MLflow database not found: {database}')
+        environment['MLFLOW_TRACKING_URI'] = f'sqlite:///{database}'
+    subprocess.run(
+        ['uv', 'run', '--locked', 'python', '-m', 'src.models.release', *args],
+        cwd=ROOT / 'mlops', env=environment, check=True,
+    )
+
+
 if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == 'release':
-        subprocess.run(
-            ['uv', 'run', '--locked', 'python', '-m', 'src.models.release', *sys.argv[2:]],
-            cwd=ROOT / 'mlops', env={**os.environ, **host_environment()}, check=True,
-        )
+        args = sys.argv[2:]
+        local_mlflow = '--local-mlflow' in args
+        release([arg for arg in args if arg != '--local-mlflow'], local_mlflow=local_mlflow)
     else:
         train_all()

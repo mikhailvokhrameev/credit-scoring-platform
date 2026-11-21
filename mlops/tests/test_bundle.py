@@ -130,6 +130,32 @@ def test_relational_preprocessing_canonical_state(relational_tables):
         _preprocessing(builder)
 
 
+def test_exporter_changes_do_not_invalidate_existing_bundle(source, tmp_path, monkeypatch):
+    import src.models.bundle as bundle_module
+
+    state, X = source
+    run = publish(state, MODEL_REGISTRY["logreg"]().fit(X, np.array([0, 1])))
+    out = export_bundle(run, tmp_path / "bundle", {"mlflow": {"tracking_uri": mlflow.get_tracking_uri()}})
+    original = bundle_module._preprocessing
+
+    def changed_exporter(*args):
+        result = original(*args)
+        result["transform_version"]["features/export_demo.py"] = "changed exporter"
+        return result
+
+    monkeypatch.setattr(bundle_module, "_preprocessing", changed_exporter)
+    validate_bundle(out)
+
+    def changed_transform(*args):
+        result = original(*args)
+        result["transform_version"]["features/runtime.py"] = "changed transformation"
+        return result
+
+    monkeypatch.setattr(bundle_module, "_preprocessing", changed_transform)
+    with pytest.raises(ValueError, match="transformation version"):
+        validate_bundle(out)
+
+
 def test_undefined_ancillary_metric_is_explicit_null(source, tmp_path):
     state, X = source
     wrapper = MODEL_REGISTRY["logreg"]().fit(X, np.array([0, 1]))

@@ -108,6 +108,31 @@ def test_snapshot_identity_determinism_and_leakage(source, tables, tmp_path, mon
         export_demo_snapshot(bundle, tables, tmp_path / "bad")
 
 
+def test_snapshot_exports_relational_history(source, relational_tables, tmp_path, monkeypatch):
+    import mlflow
+
+    import src.features.export_demo as demo
+    from src.features.snapshot import validate_snapshot
+
+    state, _ = source
+    builder = FeatureBuilder().fit(relational_tables, np.array([1, 2]))
+    X = builder.transform(relational_tables, np.array([1, 2])).astype(float).iloc[:, :2]
+    joblib.dump(builder, state / "feature_builder.joblib")
+    (state / "selected_features.json").write_text(json.dumps(list(X.columns)))
+    X.to_parquet(state / "shap_background.parquet")
+    run = publish(state, MODEL_REGISTRY["logreg"]().fit(X, np.array([0, 1])))
+    bundle = export_bundle(run, tmp_path / "bundle", {"mlflow": {"tracking_uri": mlflow.get_tracking_uri()}})
+    monkeypatch.setattr(demo, "ROOT", tmp_path)
+    (tmp_path / "holdout.json").write_text("[99]")
+    relational_tables["application_test"] = relational_tables["application_test"].drop(columns="TARGET")
+    output = export_demo_snapshot(bundle, relational_tables, tmp_path / "snapshot",
+                                  demo_config={"holdout_ids": "holdout.json", "max_clients": 10})
+    metadata = json.loads((bundle / "metadata.json").read_text())
+    schema = json.loads((bundle / "schema.json").read_text())
+    validate_snapshot(output, metadata, schema, builder)
+    assert "SK_ID_CURR" in pd.read_parquet(output / "history.parquet").columns
+
+
 def test_history_frozen_and_years_contract(relational_tables):
     builder = FeatureBuilder().fit(relational_tables, np.array([1, 2]))
     app = builder._application(relational_tables).drop(columns="TARGET")

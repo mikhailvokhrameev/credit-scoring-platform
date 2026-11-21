@@ -10,6 +10,32 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class HostEnvironmentTest(unittest.TestCase):
+    def test_release_local_tracking_uses_existing_database(self):
+        spec = importlib.util.spec_from_file_location('host_environment', ROOT / 'scripts/host_environment.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'mlops').mkdir()
+            database = root / 'mlops' / 'mlflow.db'
+            with patch.object(module, 'ROOT', root), patch.object(module, 'host_environment', return_value={}), \
+                    patch.object(module.subprocess, 'run') as run:
+                with self.assertRaises(FileNotFoundError):
+                    module.release(['--release-id', 'example'], local_mlflow=True)
+                database.touch()
+                module.release(['--release-id', 'example'], local_mlflow=True)
+                self.assertEqual(run.call_args.kwargs['env']['MLFLOW_TRACKING_URI'], f'sqlite:///{database}')
+                self.assertIn('--release-id', run.call_args.args[0])
+
+    def test_release_defaults_to_compose_tracking_uri(self):
+        spec = importlib.util.spec_from_file_location('host_environment', ROOT / 'scripts/host_environment.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with patch.object(module, 'host_environment', return_value={'MLFLOW_TRACKING_URI': 'http://mlflow:5000'}), \
+                patch.object(module.subprocess, 'run') as run:
+            module.release(['--release-id', 'example'])
+            self.assertEqual(run.call_args.kwargs['env']['MLFLOW_TRACKING_URI'], 'http://mlflow:5000')
+
     def resolve(self, text, overrides=None):
         path = ROOT / 'scripts' / 'host_environment.py'
         self.assertTrue(path.exists(), 'Shared Compose host environment loader is missing')

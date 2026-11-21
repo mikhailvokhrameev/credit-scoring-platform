@@ -135,7 +135,15 @@ def validate_bundle(bundle_dir: Path) -> dict:
         wrapper = joblib.load(path / "model.joblib")
         builder = joblib.load(path / "feature_builder.joblib")
         preprocessing = _read(path / "preprocessing.json")
-        if preprocessing != _preprocessing(builder, wrapper):
+        current = _preprocessing(builder, wrapper)
+        # Snapshot export does not transform model inputs; old bundles included it
+        # in the source fingerprint, so tolerate changes to this file only.
+        stored_versions = dict(preprocessing["transform_version"])
+        current_versions = dict(current["transform_version"])
+        stored_versions.pop("features/export_demo.py", None)
+        current_versions.pop("features/export_demo.py", None)
+        if ({**preprocessing, "transform_version": stored_versions}
+                != {**current, "transform_version": current_versions}):
             raise ValueError("Inconsistent preprocessing state or transformation version")
         names = [column["name"] for column in schema]
         if not names or len(set(names)) != len(names) or names != selected or names != wrapper.features_:

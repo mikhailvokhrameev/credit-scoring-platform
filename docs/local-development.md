@@ -46,3 +46,8 @@ The serving mount is `artifacts/releases` (read-only); it expects
 `active/release.json` and its referenced bundles/snapshots in this tree. A missing
 release is a supported initial state: serving liveness is 200, readiness is 503,
 and Django reports model unavailability. Never substitute historical models.
+
+If training used the local `mlops/mlflow.db` registry, use
+`make deploy-models RELEASE_ID=<new-id> LOCAL_MLFLOW=1` instead. The database
+and its run artifacts must be present on the host. The release ID must be new;
+the command assembles and activates the release, then `make up` starts the app.
