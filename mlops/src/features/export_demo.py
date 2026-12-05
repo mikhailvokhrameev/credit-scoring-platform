@@ -33,6 +33,8 @@ def export_demo_snapshot(
     if application.empty:
         raise ValueError("No Kaggle-test demonstration clients")
     history = builder.history_features(tables)
+    if "SK_ID_CURR" not in history.columns and history.index.name == "SK_ID_CURR":
+        history = history.reset_index()
     history = (
         history.loc[history.SK_ID_CURR.isin(application.SK_ID_CURR)].sort_values("SK_ID_CURR").reset_index(drop=True)
     )

@@ -66,3 +66,11 @@ No historical database is imported by these check commands.
 
 Frontend checks use `npm ci` and the committed package lock. Docker uses the same
 Node version; backend Docker dependencies are installed with `uv sync --locked`.
+
+### Сквозная проверка на синтетических данных
+
+В CI задача `fresh-stack` обучает логистическую регрессию на синтетической
+выборке, регистрирует её в MLflow, проверяет и активирует релиз, затем проходит
+вход и расчёт через Playwright с настоящими сервисами. Для небольшой фикстуры
+порог fairness gate установлен равным 0.75; обычная конфигурация не меняется.
+Данные Home Credit и готовые модели для этой проверки не нужны.

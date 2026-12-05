@@ -1,0 +1,63 @@
+"""Train and publish a synthetic fixture release against the configured MLflow server."""
+import argparse
+import tempfile
+from pathlib import Path
+
+import joblib
+import pandas as pd
+from mlflow.tracking import MlflowClient
+
+from src.config import load_params
+from src.features.export_demo import export_demo_snapshot
+from src.models.promote import promote
+from src.models.release import assemble_release
+from src.models.train import run_training
+from tests.conftest import synthetic_data_dir
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output-dir', type=Path, required=True)
+    args = parser.parse_args()
+    params = load_params()
+    params['cv']['n_splits'] = 3
+    # The small fixture has sampling noise; keep a real, explicit fairness gate.
+    params['fairness']['di_min'] = 0.75
+    with tempfile.TemporaryDirectory() as work:
+        work = Path(work)
+        (work / 'data').mkdir()
+        data = synthetic_data_dir.__wrapped__(work / 'data')
+        tables_path = data / 'processed/tables.joblib'
+        tables = joblib.load(tables_path)
+        demo_ids = tables['application_test']['SK_ID_CURR'].to_numpy()
+        for table_name, frame in tables.items():
+            if table_name.startswith('application'):
+                continue
+            extra = pd.concat([frame.iloc[[0]]] * len(demo_ids), ignore_index=True)
+            if table_name == 'bureau_balance':
+                extra['SK_ID_BUREAU'] = demo_ids
+            else:
+                extra['SK_ID_CURR'] = demo_ids
+                if table_name == 'bureau':
+                    extra['SK_ID_BUREAU'] = demo_ids
+            tables[table_name] = pd.concat([frame, extra], ignore_index=True)
+        joblib.dump(tables, tables_path)
+        run_training('logreg', params, data_dir=data, artifact_dir=work / 'artifacts', trials=0)
+        client = MlflowClient(params['mlflow']['tracking_uri'])
+        name = 'credit_scoring_logreg'
+        if not promote(name, params, client):
+            raise RuntimeError('Synthetic model failed the promotion gate')
+        version = client.get_model_version_by_alias(name, 'champion')
+        if client.get_run(version.run_id).info.status != 'FINISHED':
+            raise RuntimeError('Synthetic model run did not finish')
+        bundle = Path(client.download_artifacts(version.run_id, 'bundle', str(work)))
+        tables = joblib.load(data / 'processed/tables.joblib')
+        config = {**params['demo'], 'holdout_ids': str(data / 'processed/holdout_ids.json')}
+        snapshot = export_demo_snapshot(bundle, tables, work / 'snapshot', demo_config=config)
+        candidate = {'registered_name': name, 'version': str(version.version), 'run_id': version.run_id,
+                     'bundle': bundle, 'snapshot': snapshot}
+        print(assemble_release([candidate], args.output_dir, 'synthetic', activate=True))
+
+
+if __name__ == '__main__':
+    main()
