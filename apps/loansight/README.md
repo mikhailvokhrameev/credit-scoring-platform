@@ -135,63 +135,6 @@ The "Models" page displays all registered models alongside metrics (ROC AUC, Gin
 
 ## Running with Docker
 
-### Prerequisites
-- Docker Desktop (or Docker Engine + Compose plugin)
-
-### Steps
-
-**1. Clone the repository**
-```bash
-git clone https://github.com/<your-username>/loan_sight.git
-cd loan_sight
-```
-
-**2. Create the environment file**
-```bash
-cp .env.example .env
-```
-Open `.env` and fill in the environment variables:
-```env
-POSTGRES_DB=loansight
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=strongpassword
-POSTGRES_HOST=db
-POSTGRES_PORT=5432
-DATABASE_URL=postgres://postgres:strongpassword@db:5432/loansight
-
-SECRET_KEY=your-django-secret-key-here
-DEBUG=True
-ALLOWED_HOSTS=localhost,127.0.0.1
-CORS_ALLOWED_ORIGINS=http://localhost:5173
-```
-
-**3. Run all services**
-```bash
-docker compose up --build
-```
-
-Docker Compose will spin up three containers:
-- `loansight_db` — PostgreSQL 15, applies the `db/dump.sql` dump (client data)
-- `loansight_backend` — Django, runs `migrate` and `loaddata` (model registration), listens on port 8000
-- `loansight_frontend` — React + Vite dev server running on port 5173
-
-**4. Open your browser**
-```
-http://localhost:5173
-```
-
-**5. Tests (optional)**
-
-Tests connect to PostgreSQL on `localhost:5433`. While the containers are running, simply execute:
-
-```bash
-cd backend
-uv sync --locked
-SECRET_KEY=test-only-component-check-key uv run --locked pytest
-```
-
-**6. Stopping the application**
-```bash
-docker compose down          # stop containers
-docker compose down -v       # stop and remove DB data volume
-```
+Start the current LoanSight stack from the `credit-scoring-platform` repository
+root. See the [root startup instructions](../../README.md#run-loansight-locally)
+for the commands, published ports and first-run checks.

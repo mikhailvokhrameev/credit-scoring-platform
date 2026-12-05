@@ -1,10 +1,28 @@
 # Local platform
 
-From the repository root, copy `.env.example` to `.env` and adjust ports/passwords.
-Use `make infra-up`, then `make up`. The namespace is fixed to
-`credit-scoring-platform`; the legacy LoanSight Compose file is not used.
-Frontend: http://127.0.0.1:5173; backend: http://127.0.0.1:8000;
-MLflow: http://127.0.0.1:5000; PostgreSQL: 127.0.0.1:55432.
+Run `make up` from the repository root. The default Compose project is
+`credit-scoring-platform`. Open the frontend at http://127.0.0.1:5173.
+Django is available at http://127.0.0.1:8000, MLflow at http://127.0.0.1:5000,
+and PostgreSQL at `127.0.0.1:55432`. `make infra-up` starts just PostgreSQL
+and MLflow for training.
+
+To customize the published ports, copy the root `.env.example` to `.env` and
+edit the values. For example:
+
+```dotenv
+FRONTEND_PORT=15173
+BACKEND_PORT=18080
+MLFLOW_PORT=15000
+POSTGRES_PORT=55433
+```
+
+Start the stack with `make up` and open http://127.0.0.1:15173. The browser
+sends requests to `/api` on that origin. The Vite proxy uses the Compose
+service address `http://backend:8000` regardless of the published Django port.
+When running Vite directly on the host, the proxy defaults to
+`http://127.0.0.1:8000`. Set `BACKEND_PROXY_TARGET` to the host Django URL if
+you changed its port.
+
 Host training and smoke commands resolve the root `.env` through Docker Compose
 itself (no shell sourcing); explicit shell variables take precedence. The host
 tracking URI derives from `MLFLOW_PORT` unless `MLFLOW_TRACKING_URI` is explicitly
@@ -21,8 +39,8 @@ shared filesystem paths. Historical MLflow files remain in the Task 1 backup at
 
 `make integration` is a read-only **fresh-stack infrastructure** smoke: migrations,
 empty users/history, serving liveness and expected readiness 503 without a release,
-MLflow health and frontend. Run before creating users or activating a release.
-It is not yet the synthetic end-to-end model integration planned for Task 13.
+MLflow health, frontend and identical catalog responses from Django directly
+and through the frontend proxy. Run before creating users or activating a release.
 `make down` stops this namespace without deleting any volumes. There is no
 volume cleanup target. Subsequent starts retain all data.
 

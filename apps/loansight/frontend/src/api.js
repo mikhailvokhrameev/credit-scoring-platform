@@ -1,8 +1,6 @@
 import axios from "axios";
 
-// Determine the API base URL using Vite environment variables, falling back to local Django development server
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:8000/api";
+const API_BASE_URL = import.meta.env.VITE_API_URL || "/api";
 
 // Tokens are stored in httpOnly cookies - the browser sends them automatically.
 const api = axios.create({

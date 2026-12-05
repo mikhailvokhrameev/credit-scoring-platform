@@ -1,5 +1,32 @@
 # Credit scoring platform
 
+## Run LoanSight locally
+
+With Docker and the Compose plugin running, start the stack from the repository root.
+
+```sh
+make up
+```
+
+Open **http://127.0.0.1:5173**. Django listens on port `8000`, MLflow on
+`5000`, and PostgreSQL on `55432`. The browser uses `/api` on the frontend
+origin, and Vite forwards requests to Django inside Compose.
+
+To change the published ports before starting, copy `.env.example` to `.env`
+in the repository root and edit `FRONTEND_PORT`, `BACKEND_PORT`, `MLFLOW_PORT`,
+and `POSTGRES_PORT`. Open the URL with the configured frontend port.
+
+On the first start, Compose creates empty database volumes and applies Django
+migrations. Raw data and model artifacts are optional for startup. Scoring
+becomes available after a model release is activated. Run `make integration`
+on the fresh stack to verify the API, including the route through Vite. Run
+`make down` to stop the stack and retain its volumes.
+
+See [local development](docs/local-development.md) for a custom-port example
+and the training and release workflow.
+
+## Component checks
+
 Independent component environments are intentional: MLOps uses Python 3.10;
 LoanSight backend uses Python 3.11; frontend uses Node 22.22.0 (`.nvmrc`).
 Install uv, and select the frontend Node version with `nvm use` in its directory.
@@ -35,4 +62,3 @@ No historical database is imported by these check commands.
 
 Frontend checks use `npm ci` and the committed package lock. Docker uses the same
 Node version; backend Docker dependencies are installed with `uv sync --locked`.
-Run `docker compose` from `apps/loansight/` for the existing development stack.
