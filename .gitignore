@@ -34,7 +34,12 @@ __pycache__/
 .DS_Store
 node_modules/
 dist/
-/artifacts/
+artifacts/
+!/mlops/artifacts/
+**/data/raw/
+**/data/processed/
+**/data/cache/
+.vite/
 mlruns/
 mlartifacts/
 ml_models/

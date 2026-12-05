@@ -16,6 +16,10 @@ To change the published ports before starting, copy `.env.example` to `.env`
 in the repository root and edit `FRONTEND_PORT`, `BACKEND_PORT`, `MLFLOW_PORT`,
 and `POSTGRES_PORT`. Open the URL with the configured frontend port.
 
+If another checkout already uses the default Compose project, set
+`COMPOSE_PROJECT_NAME=loansight-local` to an unused name in this copy's `.env`
+to create a separate set of volumes.
+
 On the first start, Compose creates empty database volumes and applies Django
 migrations. Raw data and model artifacts are optional for startup. Scoring
 becomes available after a model release is activated. Run `make integration`

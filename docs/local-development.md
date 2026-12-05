@@ -23,6 +23,10 @@ When running Vite directly on the host, the proxy defaults to
 `http://127.0.0.1:8000`. Set `BACKEND_PROXY_TARGET` to the host Django URL if
 you changed its port.
 
+Named volumes follow the Compose project name. If the default project already
+exists, set `COMPOSE_PROJECT_NAME` in the root `.env` to an unused name for a
+fresh database. Use distinct published ports when both projects run together.
+
 Host training and smoke commands resolve the root `.env` through Docker Compose
 itself (no shell sourcing); explicit shell variables take precedence. The host
 tracking URI derives from `MLFLOW_PORT` unless `MLFLOW_TRACKING_URI` is explicitly
