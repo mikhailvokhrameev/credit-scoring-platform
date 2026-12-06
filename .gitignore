@@ -46,6 +46,9 @@ ml_models/
 !**/*.md
 !docs/specs/
 !docs/plans/
+docs/old readmes
+docs/agents
+AGENTS.md
 
 # Frontend browser test outputs
 playwright-report/
