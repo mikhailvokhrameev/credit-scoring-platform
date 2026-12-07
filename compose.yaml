@@ -66,6 +66,8 @@ services:
       retries: 30
   frontend:
     build: ./apps/loansight/frontend
+    environment:
+      BACKEND_PROXY_TARGET: http://backend:8000
     ports: ["127.0.0.1:${FRONTEND_PORT:-5173}:5173"]
     depends_on:
       backend: {condition: service_healthy}

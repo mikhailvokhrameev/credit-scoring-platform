@@ -19,6 +19,7 @@ stages:
       - data.holdout_size
     outs:
       - data/processed/holdout_ids.json
+      - data/processed/split_manifest.json
 
   # data/processed also holds holdout_ids.json (written by `split`), so outs are listed per file.
   features:
@@ -37,6 +38,7 @@ stages:
       - data/processed/holdout_features.parquet
       - data/processed/test_features.parquet
       - data/processed/tables.joblib
+      - data/processed/tables_train.joblib
 
   features_base:
     cmd: python -m src.features.pipeline_base
@@ -52,14 +54,14 @@ stages:
     outs:
       - data/processed_base
 
-  train:
+  fit:
     foreach:
       - logreg
       - lgbm
       - xgb
       - catboost
     do:
-      cmd: python -m src.models.train --model ${item}
+      cmd: python -m src.models.train --model ${item} --isolated --dvc-outputs
       deps:
         - data/processed/train_features.parquet
         - data/processed/holdout_features.parquet
@@ -72,6 +74,7 @@ stages:
         - src/evaluation
         - src/monitoring
         - src/config.py
+        - src/storage.py
       params:
         - seed
         - features
@@ -93,6 +96,25 @@ stages:
       metrics:
         - artifacts/${item}_model/metrics.json:
             cache: false
+
+  # The public train target is always executed, even when fit is restored from cache.
+  train:
+    foreach:
+      - logreg
+      - lgbm
+      - xgb
+      - catboost
+    do:
+      cmd: python -m src.models.verify_registration --model ${item}
+      always_changed: true
+      deps:
+        - artifacts/${item}_model/bundle
+        - src/models/verify_registration.py
+        - src/models/bundle.py
+        - src/config.py
+        - src/storage.py
+      params:
+        - mlflow
 
   demo:
     cmd: python -m src.features.export_demo

@@ -20,7 +20,8 @@ def smoke_params(tmp_path) -> dict:
 
 def test_run_training_logreg_smoke(synthetic_data_dir, tmp_path):
     p = smoke_params(tmp_path)
-    m = run_training("logreg", p, data_dir=synthetic_data_dir, artifact_dir=tmp_path / "art", trials=0)
+    m = run_training("logreg", p, data_dir=synthetic_data_dir, artifact_dir=tmp_path / "art", trials=0,
+                     isolated=True, dvc_outputs=True)
 
     assert m["holdout_roc_auc"] >= p["gate"]["fixture_auc_min"]
     assert {"final_oof_roc_auc", "final_oof_business_loss", "holdout_business_loss"} <= m.keys()
@@ -51,6 +52,7 @@ def test_run_training_logreg_smoke(synthetic_data_dir, tmp_path):
     assert metadata["provenance"]["config"] == p
     assert metadata["provenance"]["training_params"]["training_config_sha256"]
     assert metadata["provenance"]["run_id"] == v.run_id
+    assert (tmp_path / "art/runs" / v.run_id / "logreg_model/bundle/metadata.json").exists()
     artifacts = {a.path for a in client.list_artifacts(v.run_id, "guardrails")}
     assert {"guardrails/fairness_gender.csv", "guardrails/fairness_age.csv",
             "guardrails/reliability.csv", "guardrails/reliability.png"} <= artifacts

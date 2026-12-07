@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import time
 from typing import Type
 
 import mlflow
@@ -11,6 +12,7 @@ from optuna.trial import TrialState
 from src.config import stable_hash
 from src.models.base import BaseModel
 from src.models.progress import Progress
+from src.storage import sqlite_initialization_lock
 
 logger = logging.getLogger(__name__)
 
@@ -36,21 +38,36 @@ class OptunaHPOTuner:
     """
     Unified Optuna Hyperparameter Optimization Tuner for all BaseModel instances.
     Integrates with SQLite for resume capability and optuna-dashboard.
-    The study name is expected to be unique per data and config (see make_study_name),
-    so an existing study with the same name is a resumable run of the same experiment.
+    New studies must have unique names. Resuming requires an explicit request and a
+    matching compatibility fingerprint stored when the study was created.
     """
-    def __init__(self, model_class: Type[BaseModel], storage: str, study_name: str, seed: int, base_params: dict):
+    def __init__(self, model_class: Type[BaseModel], storage: str, study_name: str, seed: int, base_params: dict,
+                 *, resume: bool = False, compatibility: str | None = None, search_space: dict | None = None):
         self.model_class = model_class
         self.storage = storage
         self.study_name = study_name
         self.base_params = base_params
-        self.study = optuna.create_study(
-            direction="maximize",
-            study_name=self.study_name,
-            storage=self.storage,
-            load_if_exists=True,
-            sampler=TPESampler(seed=seed),
-        )
+        self.search_space = search_space
+        self.seed = seed
+        # Optuna creates the SQLite schema on first use; serialize that short step
+        # across processes so simultaneous new runs cannot race creating tables.
+        with sqlite_initialization_lock(storage):
+            if resume:
+                self.study = optuna.load_study(
+                    study_name=self.study_name, storage=self.storage, sampler=TPESampler(seed=seed)
+                )
+                if compatibility is None or self.study.user_attrs.get("compatibility") != compatibility:
+                    raise ValueError(f"Optuna study {study_name!r} is incompatible with this training configuration")
+                return
+            self.study = optuna.create_study(
+                direction="maximize",
+                study_name=self.study_name,
+                storage=self.storage,
+                load_if_exists=False,
+                sampler=TPESampler(seed=seed),
+            )
+            if compatibility is not None:
+                self.study.set_user_attr("compatibility", compatibility)
 
     def optimize(
         self, X: pd.DataFrame, y: pd.Series, n_trials: int, timeout: int, cv_kwargs: dict, prepared_folds=None
@@ -75,7 +92,21 @@ class OptunaHPOTuner:
         def objective(trial):
             with mlflow.start_run(nested=True, run_name=f"trial_{trial.number}"):
                 try:
-                    params = self.model_class(dict(self.base_params)).get_optuna_space(trial) | self.base_params
+                    if self.search_space is None:
+                        params = self.model_class(dict(self.base_params)).get_optuna_space(trial)
+                    else:
+                        params = {}
+                        for name, spec in self.search_space.items():
+                            kind = spec['type']
+                            if kind == 'categorical':
+                                params[name] = trial.suggest_categorical(name, spec['choices'])
+                            elif kind in ('int', 'float'):
+                                suggest = trial.suggest_int if kind == 'int' else trial.suggest_float
+                                options = {k: spec[k] for k in ('step', 'log') if k in spec}
+                                params[name] = suggest(name, spec['low'], spec['high'], **options)
+                            else:
+                                raise ValueError(f"Unsupported Optuna distribution: {kind}")
+                    params |= self.base_params
                     trial.set_user_attr("params", params)
                     mlflow.log_params(params)
                     model = self.model_class(params)
@@ -89,11 +120,16 @@ class OptunaHPOTuner:
                     mlflow.set_tag("status", "failed")
                     raise
 
+        # Persisted trial positions preserve reproducibility when studies resume.
+        started = time.monotonic()
         with Progress("HPO trials", n_trials) as trials_progress:
-            self.study.optimize(
-                objective, n_trials=n_trials, timeout=timeout, catch=(Exception,),
-                callbacks=[lambda study, trial: trials_progress.update()],
-            )
+            for _ in range(n_trials):
+                remaining = timeout - (time.monotonic() - started)
+                if remaining <= 0:
+                    break
+                self.study.sampler = TPESampler(seed=self.seed + len(self.study.trials))
+                self.study.optimize(objective, n_trials=1, timeout=remaining, catch=(Exception,),
+                                    callbacks=[lambda _study, _trial: trials_progress.update()])
 
         if not any(t.state == TrialState.COMPLETE for t in self.study.trials):
             msg = next((t.user_attrs["error"] for t in self.study.trials if "error" in t.user_attrs), "unknown")

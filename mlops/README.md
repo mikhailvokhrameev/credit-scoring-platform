@@ -403,3 +403,25 @@ make train-all
 A resumed Optuna study displays only the trials requested in the current run;
 a timeout can end it before the displayed total. Changes to feature preparation
 source files change the preparation fingerprint and may start a new study.
+
+### Named experiment configurations
+
+Run from `mlops/` with prepared data:
+
+```bash
+python -m src.models.experiment configs/research-logreg.yaml --data-version "$(python -c 'from pathlib import Path; from src.models.experiment import data_version; print(data_version(Path("data")))')"
+```
+
+The command prints the effective configuration and logs progress and the MLflow run ID. It stores local results under `artifacts/runs/<run_id>/`. Research runs use CV/OOF and do not read the holdout or test partitions. `--data-dir`, `--artifact-dir`, `--device`, `--trials` and `--timeout` override configuration values. MLflow stores the effective configuration as a run artifact.
+
+For HPO, remove `fixed_params`, set `params.hpo.trials` to a positive number, and supply `search_space`, for example `C: {type: float, low: 0.0001, high: 10.0, log: true}`. New runs create new studies; use `--resume-study STUDY_NAME` to resume a compatible study. The study name is shown in the logs. Study compatibility includes training data, folds, feature preparation, model, device and search space; budgets may change. Parallel local processes coordinate first-time SQLite initialization for Optuna and MLflow; each new run still creates its own study and run ID.
+
+For a candidate, set `mode: candidate`, `params.hpo.trials: 0`, `fixed_params` and a numeric `threshold` between 0 and 1 before evaluating the holdout. The CLI does not prevent a researcher from rerunning a candidate against the same holdout; a new evaluation protocol is required after using holdout results to make changes.
+
+The named command consumes the existing prepared split in `data_dir` and verifies its split manifest against the configured seed, holdout size and training IDs. Prepare the split separately with the DVC data stages. Set `data_version` to the content hash printed by `data_version(Path("data"))`; the command refuses changed prepared training inputs. Record that hash in the named YAML for repeatable runs. Both training CLIs keep independent run directories. DVC additionally copies the latest candidate to its stable tracked output paths. The old shared-only layout is available with `--no-isolated`.
+
+The public `dvc repro train@<model>` target always verifies registration, including when its `fit@<model>` dependency is restored from DVC cache. It fails if the bundle run is missing, unfinished, or has no matching registered version in the target MLflow. If verification fails, run `dvc repro fit@<model> --force` to train and register it in that target, then rerun `dvc repro train@<model>`.
+
+The command records the SHA-256 of `processed/holdout_ids.json` in the effective configuration. To require a particular prepared split, set `split_sha256` to the recorded value; a mismatch fails before training. This checks identity, not how the split was produced.
+
+The split stage records a manifest binding the seed, split IDs and source checksum. Research runs verify the manifest without reading the source application table or holdout rows and targets. Candidate runs additionally verify the source and holdout against the manifest; calculate their data version with `data_version(Path("data"), research=False)`. Run `dvc repro split features` to create the manifest and training-only side tables for previously prepared data; for base mode also run `dvc repro features_base` and calculate the version with `data_version(Path("data"), base=True)`. Candidate configurations also record the SHA-256 of the test partition used for monitoring. Set `monitoring_data_sha256` to require the same monitoring input on a later run.

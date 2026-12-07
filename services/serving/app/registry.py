@@ -7,21 +7,17 @@ before joblib deserialization; this is integrity checking, not authentication.
 
 import hashlib
 import json
-import tempfile
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 
-import joblib
 import pandas as pd
-from pydantic import Field
-from src.evaluation.explainer import ModelExplainer
 from src.features.snapshot import validate_snapshot
 from src.models.bundle import REQUIRED, validate_bundle
-
-from .schemas import ClosedModel, ModelRef
+from src.models.release_manifest import ModelRef, ReleaseEntry, ReleaseManifest
+from src.models.serving_bundle import prepare_serving_bundle
 
 
 def checksum(path):
@@ -43,22 +39,6 @@ def verified(root, relative, expected):
     if checksum(path) != expected:
         raise ValueError(f"Artifact checksum mismatch: {relative}")
     return path
-
-
-class ReleaseEntry(ModelRef):
-    run_id: str = Field(min_length=1)
-    bundle: str
-    bundle_checksum: str = Field(pattern=r"^[a-f0-9]{64}$")
-    snapshot: str
-    snapshot_checksum: str = Field(pattern=r"^[a-f0-9]{64}$")
-    snapshot_id: str = Field(min_length=1)
-
-
-class ReleaseManifest(ClosedModel):
-    release_version: int = Field(ge=1, le=1)
-    release_id: str = Field(min_length=1)
-    default: ModelRef
-    models: list[ReleaseEntry] = Field(min_length=1)
 
 
 @dataclass(frozen=True)
@@ -127,19 +107,7 @@ class Registry:
                 bundle = cache.get(cache_key)
                 if bundle is None:
                     metadata = validate_bundle(bundle_dir)
-                    wrapper = joblib.load(bundle_dir / "model.joblib")
-                    builder = joblib.load(bundle_dir / "feature_builder.joblib")
-                    schema = json.loads((bundle_dir / "schema.json").read_text())
-                    background = pd.read_parquet(bundle_dir / "shap_background.parquet")
-                    temporary = tempfile.TemporaryDirectory(prefix="serving-shap-")
-                    config = metadata["provenance"]["config"]
-                    explainer = ModelExplainer(
-                        wrapper,
-                        background,
-                        seed=config["seed"],
-                        max_background_samples=len(background),
-                        output_dir=Path(temporary.name),
-                    )
+                    wrapper, builder, schema, explainer, temporary = prepare_serving_bundle(bundle_dir, metadata)
                     bundle = Bundle(
                         wrapper, builder, metadata, schema, explainer, temporary
                     )

@@ -115,7 +115,13 @@ test("login → client → what-if → prediction → comparison → immutable h
   });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const sessionRequest = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === "/api/auth/me/",
+  );
   await page.goto("/login");
+  expect(new URL((await sessionRequest).url()).origin).toBe(
+    new URL(page.url()).origin,
+  );
   await page.getByPlaceholder("you@example.com").fill("demo@example.com");
   await page.locator("input[type=password]").fill("example-secret");
   await page.getByRole("button", { name: "Sign In" }).click();

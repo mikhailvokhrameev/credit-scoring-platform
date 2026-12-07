@@ -1,10 +1,32 @@
 # Local platform
 
-From the repository root, copy `.env.example` to `.env` and adjust ports/passwords.
-Use `make infra-up`, then `make up`. The namespace is fixed to
-`credit-scoring-platform`; the legacy LoanSight Compose file is not used.
-Frontend: http://127.0.0.1:5173; backend: http://127.0.0.1:8000;
-MLflow: http://127.0.0.1:5000; PostgreSQL: 127.0.0.1:55432.
+Run `make up` from the repository root. The default Compose project is
+`credit-scoring-platform`. Open the frontend at http://127.0.0.1:5173.
+Django is available at http://127.0.0.1:8000, MLflow at http://127.0.0.1:5000,
+and PostgreSQL at `127.0.0.1:55432`. `make infra-up` starts just PostgreSQL
+and MLflow for training.
+
+To customize the published ports, copy the root `.env.example` to `.env` and
+edit the values. For example:
+
+```dotenv
+FRONTEND_PORT=15173
+BACKEND_PORT=18080
+MLFLOW_PORT=15000
+POSTGRES_PORT=55433
+```
+
+Start the stack with `make up` and open http://127.0.0.1:15173. The browser
+sends requests to `/api` on that origin. The Vite proxy uses the Compose
+service address `http://backend:8000` regardless of the published Django port.
+When running Vite directly on the host, the proxy defaults to
+`http://127.0.0.1:8000`. Set `BACKEND_PROXY_TARGET` to the host Django URL if
+you changed its port.
+
+Named volumes follow the Compose project name. If the default project already
+exists, set `COMPOSE_PROJECT_NAME` in the root `.env` to an unused name for a
+fresh database. Use distinct published ports when both projects run together.
+
 Host training and smoke commands resolve the root `.env` through Docker Compose
 itself (no shell sourcing); explicit shell variables take precedence. The host
 tracking URI derives from `MLFLOW_PORT` unless `MLFLOW_TRACKING_URI` is explicitly
@@ -21,8 +43,8 @@ shared filesystem paths. Historical MLflow files remain in the Task 1 backup at
 
 `make integration` is a read-only **fresh-stack infrastructure** smoke: migrations,
 empty users/history, serving liveness and expected readiness 503 without a release,
-MLflow health and frontend. Run before creating users or activating a release.
-It is not yet the synthetic end-to-end model integration planned for Task 13.
+MLflow health, frontend and identical catalog responses from Django directly
+and through the frontend proxy. Run before creating users or activating a release.
 `make down` stops this namespace without deleting any volumes. There is no
 volume cleanup target. Subsequent starts retain all data.
 
@@ -38,8 +60,8 @@ docker compose --profile training run --rm training python -m src.models.train -
 
 The profile mounts only the new copy's data/artifacts and starts MLflow, not Django.
 Do not run a full training cycle as an infrastructure smoke.
-`make deploy-models RELEASE_ID=<new-id>` assembles approved model versions and
-atomically activates a validated release. The first real cycle remains pending;
+`make deploy-models RELEASE_ID=<existing-id>` atomically activates an already
+assembled and validated release. The first real cycle remains pending;
 follow [the GPU handoff](training/gpu-handoff.md), including the missing retained
 holdout stop condition, before training or deployment.
 The serving mount is `artifacts/releases` (read-only); it expects
@@ -47,7 +69,8 @@ The serving mount is `artifacts/releases` (read-only); it expects
 release is a supported initial state: serving liveness is 200, readiness is 503,
 and Django reports model unavailability. Never substitute historical models.
 
-If training used the local `mlops/mlflow.db` registry, use
-`make deploy-models RELEASE_ID=<new-id> LOCAL_MLFLOW=1` instead. The database
-and its run artifacts must be present on the host. The release ID must be new;
-the command assembles and activates the release, then `make up` starts the app.
+If training used the local `mlops/mlflow.db` registry, assemble the release using
+`python3 scripts/host_environment.py release --local-mlflow --release-id <new-id>
+--model-version <registered-name> <version>`. The database and its run artifacts
+must be present on the host. Activate the checked release with
+`make deploy-models RELEASE_ID=<new-id>`, then start the app with `make up`.

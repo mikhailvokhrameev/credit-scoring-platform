@@ -114,7 +114,7 @@ def create_app(registry=None, manifest_path=None, poll_seconds=None):
                     },
                     "algorithm": type(view.bundle.wrapper).__name__,
                     "status_at_release": "included",
-                    "trained_at": view.bundle.metadata["provenance"].get("trained_at"),
+                    "trained_at": view.entry.trained_at or view.bundle.metadata["provenance"].get("trained_at"),
                     "run_id": view.entry.run_id,
                     "snapshot_id": view.entry.snapshot_id,
                     "feature_set_id": view.bundle.metadata["feature_set_id"],

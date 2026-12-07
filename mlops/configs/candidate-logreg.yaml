@@ -1,0 +1,15 @@
+name: candidate-logreg
+model: logreg
+mode: candidate
+data_version: "sha256:replace-with-prepared-data-version"
+features: full
+device: cpu
+params:
+  cv:
+    n_splits: 3
+  hpo:
+    trials: 0
+fixed_params:
+  C: 1.0
+  penalty: l2
+threshold: 0.3

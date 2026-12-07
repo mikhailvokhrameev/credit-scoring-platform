@@ -222,8 +222,8 @@ def export_bundle(run_id: str, output_dir: Path, params: dict) -> Path:
         "provenance": {
             "run_id": run_id,
             "trained_at": (
-                datetime.fromtimestamp(run.info.end_time / 1000, timezone.utc).isoformat()
-                if run.info.end_time else None
+                (datetime.fromtimestamp(run.info.end_time / 1000, timezone.utc)
+                 if run.info.end_time else datetime.now(timezone.utc)).isoformat()
             ),
             "experiment_id": run.info.experiment_id,
             "training_params": dict(run.data.params),

@@ -1,6 +1,37 @@
 name: Component checks
 on: [push, pull_request]
 jobs:
+  fresh-stack:
+    runs-on: ubuntu-latest
+    env:
+      FRONTEND_PORT: '15173'
+      BACKEND_PORT: '18080'
+      MLFLOW_PORT: '15000'
+      POSTGRES_PORT: '55433'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: apps/loansight/frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/loansight/frontend/package-lock.json
+      - run: make up
+      - run: make integration
+      - run: cd mlops && uv sync --locked --group dev
+      - name: Train, gate and activate a synthetic release
+        run: cd mlops && MLFLOW_TRACKING_URI=http://127.0.0.1:${MLFLOW_PORT} uv run --locked python -m scripts.synthetic_release --output-dir ../artifacts/releases
+      - name: Create browser test account
+        run: |
+          docker compose exec -T backend python manage.py shell -c "from api.models import User; User.objects.create_user(username='e2e', email='e2e@example.com', password='Synthetic-test-password-42')"
+      - run: cd apps/loansight/frontend && npm ci && npx playwright install --with-deps chromium
+      - name: Run real browser assessment
+        run: |
+          export E2E_MODEL_VERSION=$(python3 -c "import json; print(json.load(open('artifacts/releases/active/release.json'))['default']['version'])")
+          cd apps/loansight/frontend
+          E2E_BASE_URL=http://127.0.0.1:${FRONTEND_PORT} npx playwright test e2e/real-stack.spec.js
   mlops:
     runs-on: ubuntu-latest
     steps:
