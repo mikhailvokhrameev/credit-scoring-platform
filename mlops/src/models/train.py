@@ -19,7 +19,7 @@ from src.evaluation.explainer import ModelExplainer
 from src.evaluation.fairness import age_groups, fairness_report, fairness_summary
 from src.evaluation.metrics import compute_all_metrics, evaluate_threshold, plot_reliability, reliability_table
 from src.features.folds import preparation_fingerprint, prepare_folds
-from src.features.pipeline import select_features_ridge
+from src.features.pipeline import select_features_ridge, training_side_tables
 from src.features.runtime import FeatureBuilder
 from src.models.catboost_model import CatBoostModel
 from src.models.lgbm_model import LGBMModel
@@ -269,6 +269,12 @@ def _run_training(
     else:
         train_df, holdout_df, _ = _load_split(data_dir, base)
     tables = joblib.load(processed / ('tables_train.joblib' if research else 'tables.joblib'))
+    if research:
+        if any(name.startswith('application') for name in tables):
+            raise ValueError('Research side tables must not contain application records')
+        allowed_tables = training_side_tables(tables, train_df.SK_ID_CURR)
+        if any(len(frame) != len(allowed_tables[name]) for name, frame in tables.items()):
+            raise ValueError('Research side tables contain records outside the training split')
     test_df = None if research else pd.read_parquet(processed / 'test_features.parquet')
     if not research:
         missing = set(train_df.columns) - {'TARGET'} - set(test_df.columns)

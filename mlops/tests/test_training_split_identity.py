@@ -1,9 +1,11 @@
 """Check which split plans the training entry point binds to fingerprints."""
 import joblib
 import numpy as np
+import pandas as pd
 import pytest
 
 from src.config import load_params
+from src.features.pipeline import training_side_tables
 from src.models import train
 
 
@@ -12,7 +14,10 @@ def test_fingerprints_cover_prepared_plans_and_preserve_hpo_identity(
     synthetic_data_dir, tmp_path, monkeypatch, trials, hpo_folds
 ):
     processed = synthetic_data_dir / 'processed'
-    joblib.dump(joblib.load(processed / 'tables.joblib'), processed / 'tables_train.joblib')
+    tables = joblib.load(processed / 'tables.joblib')
+    tables = {name: table for name, table in tables.items() if not name.startswith('application')}
+    ids = pd.read_parquet(processed / 'train_features.parquet', columns=['SK_ID_CURR']).SK_ID_CURR
+    joblib.dump(training_side_tables(tables, ids), processed / 'tables_train.joblib')
     params = load_params()
     params['cv']['n_splits'] = 2
     params['hpo']['n_splits'] = hpo_folds

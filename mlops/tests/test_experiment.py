@@ -163,6 +163,35 @@ fixed_params: {{C: 1.0}}
         main([str(config), '--data-dir', str(synthetic_data_dir)])
 
 
+@pytest.mark.parametrize('table_name', ['bureau', 'bureau_balance'])
+def test_research_rejects_side_records_outside_training_split(synthetic_data_dir, tmp_path, table_name):
+    prepare_version(synthetic_data_dir)
+    processed = synthetic_data_dir / 'processed'
+    tables_path = processed / 'tables_train.joblib'
+    tables = joblib.load(tables_path)
+    source = joblib.load(processed / 'tables.joblib')
+    holdout_ids = set(json.loads((processed / 'holdout_ids.json').read_text()))
+    id_column = 'SK_ID_CURR' if table_name == 'bureau' else 'SK_ID_BUREAU'
+    outside = source[table_name].loc[source[table_name][id_column].isin(holdout_ids)].head(1)
+    assert len(outside) == 1
+    tables[table_name] = pd.concat([tables[table_name], outside])
+    joblib.dump(tables, tables_path)
+    version = data_version(synthetic_data_dir)
+    config = tmp_path / 'experiment.yaml'
+    config.write_text(f'''name: baseline
+model: logreg
+mode: research
+data_version: {version}
+params:
+  seed: 0
+  data: {{holdout_size: 0.2}}
+  hpo: {{trials: 0}}
+fixed_params: {{C: 1.0}}
+''')
+    with pytest.raises(ValueError, match='outside the training split'):
+        main([str(config), '--data-dir', str(synthetic_data_dir)])
+
+
 def test_fractional_training_targets_are_rejected():
     with pytest.raises(ValueError, match='binary'):
         training_targets_sha256(pd.DataFrame({'SK_ID_CURR': [1], 'TARGET': [0.5]}))
