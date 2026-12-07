@@ -235,9 +235,10 @@ artifact, identity, evaluation, or undefined metric.
 `different_conditions` lists recorded differences in prepared data, splits,
 evaluation fingerprints, and error costs. Each `oof_business_loss_rankings`
 list is ordered by increasing loss within one common OOF protocol and cost pair.
-Only completed runs with a finite OOF business loss and a verified-by-training
-protocol fingerprint enter those lists. Holdout results are shown for evaluation
-of the fixed candidate. Older runs can have fewer recorded identities.
+Only completed runs with a finite OOF business loss and a protocol fingerprint
+recorded by training enter those lists. Each run's `oof_ranking_status` indicates
+whether it was ranked or why it was excluded. Holdout results are shown for
+evaluation of the fixed candidate. Older runs can have fewer recorded identities.
 
 ### 5. Promotion to Champion
 

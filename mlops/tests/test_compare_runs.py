@@ -14,6 +14,7 @@ def test_report_ranks_only_selected_runs_with_a_common_oof_basis(tmp_path, capsy
         run_id = client.create_run(experiment_id, tags={
             "oof_protocol_id": protocol,
             "evaluation_protocol": "cv_oof_no_holdout",
+            "training_model": "lgbm",
         }).info.run_id
         for key, value in {"fn_cost": cost, "fp_cost": 1}.items():
             client.log_param(run_id, key, value)
@@ -34,9 +35,13 @@ def test_report_ranks_only_selected_runs_with_a_common_oof_basis(tmp_path, capsy
     report = json.loads(capsys.readouterr().out)
     assert [run["run_id"] for run in report["runs"]] == [first, other_cost, second, other_split]
     assert report["oof_business_loss_rankings"] == [[second, first]]
+    assert [run["oof_ranking_status"] for run in report["runs"]] == [
+        "ranked", "no_comparable_run", "ranked", "no_comparable_run",
+    ]
     assert report["different_conditions"] == ["data_version", "split_sha256", "oof_protocol_id", "fn_cost"]
     run = report["runs"][0]
     assert run["training_config"]["experiment"]["data_version"] == "dataset-a"
+    assert run["model"] == "lgbm"
     assert run["evaluation_protocol"] == "cv_oof_no_holdout"
     assert run["oof"]["average_precision"] == .4
     assert run["holdout"] is None
@@ -62,6 +67,7 @@ def test_report_keeps_holdout_and_legacy_results_without_ranking_unknown_protoco
     report = json.loads(capsys.readouterr().out)
     first = report["runs"][0]
     assert first["training_config"] is None
+    assert first["oof_ranking_status"] == "protocol_or_costs_unavailable"
     assert first["evaluation_protocol"] == "cv_oof_then_holdout"
     assert first["holdout"] == {
         "business_loss": 12,

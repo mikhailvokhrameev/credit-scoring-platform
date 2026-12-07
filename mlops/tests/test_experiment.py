@@ -6,6 +6,7 @@ import pytest
 from mlflow.tracking import MlflowClient
 
 from src.data.split import training_targets_sha256, write_split_manifest
+from src.evaluation.compare_runs import compare_runs
 from src.features.pipeline import training_side_tables
 from src.models.experiment import data_version, main
 from src.models.logreg_model import LogRegModel
@@ -37,7 +38,14 @@ def prepare_version(data_dir, research=True):
     return data_version(data_dir, research=research)
 
 
-def test_research_runs_are_independent_and_do_not_need_holdout(synthetic_data_dir, tmp_path):
+@pytest.mark.parametrize(("model", "first_params", "second_params"), [
+    ("logreg", "{C: 1.0}", "{C: 0.5}"),
+    ("lgbm", "{n_estimators: 5, num_leaves: 3, n_jobs: 1}",
+     "{n_estimators: 6, num_leaves: 3, n_jobs: 1}"),
+])
+def test_research_runs_are_independent_and_do_not_need_holdout(
+    synthetic_data_dir, tmp_path, model, first_params, second_params,
+):
     version = prepare_version(synthetic_data_dir)
     processed = synthetic_data_dir / 'processed'
     holdout_ids = set(json.loads((processed / 'holdout_ids.json').read_text()))
@@ -51,7 +59,7 @@ def test_research_runs_are_independent_and_do_not_need_holdout(synthetic_data_di
     (processed / 'tables.joblib').unlink()
     config = tmp_path / 'experiment.yaml'
     config.write_text(f'''name: baseline
-model: logreg
+model: {model}
 mode: research
 data_version: {version}
 params:
@@ -59,16 +67,17 @@ params:
   data: {{holdout_size: 0.2}}
   cv: {{n_splits: 2}}
   hpo: {{trials: 0}}
-fixed_params: {{C: 1.0}}
+fixed_params: {first_params}
 ''')
     args = [str(config), '--data-dir', str(synthetic_data_dir), '--artifact-dir', str(tmp_path / 'artifacts')]
     main(args)
+    config.write_text(config.read_text().replace(first_params, second_params))
     main(args)
     runs = list((tmp_path / 'artifacts/runs').iterdir())
     assert len(runs) == 2
     protocol_ids = []
     for run_dir in runs:
-        metrics = json.loads((run_dir / 'logreg_model/metrics.json').read_text())
+        metrics = json.loads((run_dir / f'{model}_model/metrics.json').read_text())
         assert 'final_oof_roc_auc' in metrics
         assert not any(key.startswith('holdout_') for key in metrics)
         run = MlflowClient().get_run(run_dir.name)
@@ -76,6 +85,10 @@ fixed_params: {{C: 1.0}}
         assert run.data.tags['evaluation_protocol'] == 'cv_oof_no_holdout'
         protocol_ids.append(run.data.tags['oof_protocol_id'])
     assert protocol_ids[0] == protocol_ids[1]
+    comparison = compare_runs(MlflowClient(), [run_dir.name for run_dir in runs])
+    assert len(comparison["oof_business_loss_rankings"]) == 1
+    assert {run["model"] for run in comparison["runs"]} == {model}
+    assert {run["oof_ranking_status"] for run in comparison["runs"]} == {"ranked"}
 
 
 def test_candidate_rejects_search_and_unfixed_threshold(tmp_path):

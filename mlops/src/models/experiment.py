@@ -169,7 +169,7 @@ def main(argv=None):
         raise ValueError(f'Prepared data does not match data_version; actual version is {actual_version}')
     verify_split(data_dir, params, feature_mode == 'base', config['mode'] == 'research')
     split_file = data_dir / 'processed' / 'holdout_ids.json'
-    split_hash = hashlib.sha256(split_file.read_bytes()).hexdigest()
+    split_hash = file_sha256(split_file)
     if config.get('split_sha256') and config['split_sha256'] != split_hash:
         raise ValueError('Prepared split does not match split_sha256')
     monitoring_hash = None

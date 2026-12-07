@@ -26,6 +26,11 @@ from src.models.catboost_model import CatBoostModel
 from src.models.lgbm_model import LGBMModel
 from src.models.logreg_model import LogRegModel
 from src.models.progress import Progress, training_stage
+from src.models.run_metadata import (
+    CANDIDATE_EVALUATION_PROTOCOL,
+    RESEARCH_EVALUATION_PROTOCOL,
+    THRESHOLDS_ARTIFACT,
+)
 from src.models.tuner import OptunaHPOTuner, make_study_name
 from src.models.xgb_model import XGBModel
 from src.monitoring.drift import drift_report, psi
@@ -379,7 +384,7 @@ def _run_training(
             run_id = mlflow.active_run().info.run_id
             mlflow.set_tags({
                 "training_model": model_name,
-                "evaluation_protocol": "cv_oof_no_holdout" if research else "cv_oof_then_holdout",
+                "evaluation_protocol": RESEARCH_EVALUATION_PROTOCOL if research else CANDIDATE_EVALUATION_PROTOCOL,
             })
             if not research:
                 mlflow.set_tag("holdout_data_sha256", file_sha256(processed / "holdout_features.parquet"))
@@ -442,7 +447,7 @@ def _run_training(
 
             thresholds = (cv_model.optimize_threshold(y.values, cv.oof, fn_cost=fn_cost, fp_cost=fp_cost)
                           if fixed_threshold is None else {'best_business_threshold': fixed_threshold})
-            mlflow.log_dict(thresholds, "inference/thresholds.json")
+            mlflow.log_dict(thresholds, THRESHOLDS_ARTIFACT)
             oof_business = evaluate_threshold(
                 y.values, cv.oof, thresholds["best_business_threshold"], fn_cost, fp_cost
             )

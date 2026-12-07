@@ -11,6 +11,7 @@ from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 
 from src.config import load_params
+from src.models.run_metadata import CANDIDATE_EVALUATION_PROTOCOL, THRESHOLDS_ARTIFACT, TRAINING_CONFIG_ARTIFACT
 
 _CONDITIONS = (
     "data_version", "split_sha256", "oof_folds_sha256", "holdout_data_sha256",
@@ -18,8 +19,8 @@ _CONDITIONS = (
 )
 
 
-def _json_artifact(client, run_id, directory, filename):
-    path = f"{directory}/{filename}"
+def _json_artifact(client, run_id, path):
+    directory = path.rsplit("/", 1)[0]
     if any(entry.path == path for entry in client.list_artifacts(run_id, directory)):
         with TemporaryDirectory() as destination:
             local_path = client.download_artifacts(run_id, path, destination)
@@ -41,7 +42,7 @@ def _cost(params, name):
 def _run_report(client, run_id):
     run = client.get_run(run_id)
     metrics, params, tags = run.data.metrics, run.data.params, run.data.tags
-    config = _json_artifact(client, run_id, "training", "config.json")
+    config = _json_artifact(client, run_id, TRAINING_CONFIG_ARTIFACT)
     experiment = (config or {}).get("experiment", {})
     conditions = {name: tags.get(name) for name in _CONDITIONS}
     for name in ("data_version", "split_sha256"):
@@ -57,7 +58,7 @@ def _run_report(client, run_id):
     holdout = evaluation("holdout_")
     protocol = tags.get("evaluation_protocol")
     if protocol is None and holdout is not None:
-        protocol = "cv_oof_then_holdout"
+        protocol = CANDIDATE_EVALUATION_PROTOCOL
     return {
         "run_id": run_id,
         "run_name": run.info.run_name,
@@ -65,7 +66,7 @@ def _run_report(client, run_id):
         "status": run.info.status,
         "training_config": config,
         "logged_params": params,
-        "thresholds": _json_artifact(client, run_id, "inference", "thresholds.json"),
+        "thresholds": _json_artifact(client, run_id, THRESHOLDS_ARTIFACT),
         "evaluation_protocol": protocol,
         "conditions": conditions,
         "oof": evaluation("final_oof_"),
@@ -81,8 +82,22 @@ def compare_runs(client: MlflowClient, run_ids: list[str]) -> dict:
         conditions = run["conditions"]
         loss = (run["oof"] or {}).get("business_loss")
         basis = tuple(conditions[key] for key in ("oof_protocol_id", "fn_cost", "fp_cost"))
-        if run["status"] == "FINISHED" and loss is not None and all(value is not None for value in basis):
-            groups[basis].append((loss, run["run_id"]))
+        if run["status"] != "FINISHED":
+            run["oof_ranking_status"] = "run_not_finished"
+        elif loss is None:
+            run["oof_ranking_status"] = "business_loss_unavailable"
+        elif not basis[0] or None in basis:
+            run["oof_ranking_status"] = "protocol_or_costs_unavailable"
+        else:
+            groups[basis].append(run)
+
+    rankings = []
+    for group in groups.values():
+        for run in group:
+            run["oof_ranking_status"] = "ranked" if len(group) > 1 else "no_comparable_run"
+        if len(group) > 1:
+            ordered = sorted(group, key=lambda run: run["oof"]["business_loss"])
+            rankings.append([run["run_id"] for run in ordered])
 
     return {
         "runs": runs,
@@ -90,10 +105,7 @@ def compare_runs(client: MlflowClient, run_ids: list[str]) -> dict:
             key for key in _CONDITIONS
             if len({run["conditions"][key] for run in runs if run["conditions"][key] is not None}) > 1
         ],
-        "oof_business_loss_rankings": [
-            [run_id for _, run_id in sorted(group, key=lambda entry: entry[0])]
-            for group in groups.values() if len(group) > 1
-        ],
+        "oof_business_loss_rankings": rankings,
     }
 
 

@@ -11,6 +11,8 @@ import joblib
 import numpy as np
 from mlflow.tracking import MlflowClient
 
+from src.models.run_metadata import THRESHOLDS_ARTIFACT, TRAINING_CONFIG_ARTIFACT
+
 REQUIRED = (
     "model.joblib",
     "feature_builder.joblib",
@@ -62,7 +64,7 @@ def record_training_config(params):
 
     # MLflow rejects changing an existing parameter before the artifact is written.
     mlflow.log_param("training_config_sha256", _digest(params))
-    mlflow.log_dict(params, "training/config.json")
+    mlflow.log_dict(params, TRAINING_CONFIG_ARTIFACT)
 
 
 def _wrapper_preprocessing(wrapper):
@@ -199,8 +201,8 @@ def export_bundle(run_id: str, output_dir: Path, params: dict) -> Path:
 
     with tempfile.TemporaryDirectory() as temporary:
         state_dir = Path(client.download_artifacts(run_id, "inference_state", temporary))
-        thresholds_path = Path(client.download_artifacts(run_id, "inference/thresholds.json", temporary))
-        config_path = Path(client.download_artifacts(run_id, "training/config.json", temporary))
+        thresholds_path = Path(client.download_artifacts(run_id, THRESHOLDS_ARTIFACT, temporary))
+        config_path = Path(client.download_artifacts(run_id, TRAINING_CONFIG_ARTIFACT, temporary))
         config = _read(config_path)
         if run.data.params.get("training_config_sha256") != _digest(config):
             raise ValueError("Original training configuration digest mismatch")
