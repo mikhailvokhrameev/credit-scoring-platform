@@ -283,29 +283,35 @@ def _run_training(
     y_holdout = None if research else holdout_df['TARGET']
     early_stopping = ModelClass.n_estimators_key is not None
 
-    def folds(count):
-        logger.info('Preparing %d folds for CV', count)
-        result = prepare_folds(tables, ids, y, params, base=base,
-                               early_stopping=early_stopping, n_splits=count)
-        logger.info('Prepared %d folds for CV', count)
-        return result
+    def split_plan(count):
+        return list(StratifiedKFold(n_splits=count, shuffle=True, random_state=seed).split(ids, y))
 
-    hpo_splits = list(StratifiedKFold(
-        n_splits=params['hpo']['n_splits'], shuffle=True, random_state=seed
-    ).split(ids, y))
-    cv_folds = folds(params['cv']['n_splits'])
+    cv_splits = split_plan(params['cv']['n_splits'])
+    logger.info('Preparing %d folds for CV', len(cv_splits))
+    cv_folds = prepare_folds(tables, ids, y, params, base=base,
+                             early_stopping=early_stopping, splits=cv_splits)
+    logger.info('Prepared %d folds for CV', len(cv_splits))
+    fingerprint_splits = cv_splits
     if trials and params['hpo']['n_splits'] != params['cv']['n_splits']:
+        hpo_splits = split_plan(params['hpo']['n_splits'])
         logger.info('Preparing %d folds for HPO', len(hpo_splits))
         hpo_folds = prepare_folds(tables, ids, y, params, base=base, early_stopping=early_stopping,
                                   splits=hpo_splits)
         logger.info('Prepared %d folds for HPO', len(hpo_splits))
+        fingerprint_splits = cv_splits + hpo_splits
     else:
         hpo_folds = cv_folds if trials else None
+        hpo_splits = cv_splits if trials else None
     study_config = {k: v for k, v in params.items() if k not in ("mlflow", "hpo", "experiment")}
     study_config["hpo"] = {k: v for k, v in params["hpo"].items() if k not in ("trials", "timeout")}
+    logger.info('Computing preparation fingerprint')
     fingerprint = preparation_fingerprint(
-        tables, ids, y, study_config, base, hpo_splits, early_stopping=early_stopping
+        tables, ids, y, study_config, base, fingerprint_splits, early_stopping=early_stopping
     )
+    study_fingerprint = (preparation_fingerprint(
+        tables, ids, y, study_config, base, hpo_splits, early_stopping=early_stopping
+    ) if trials and hpo_splits is not cv_splits else fingerprint)
+    logger.info('Preparation fingerprint ready')
 
     model_dir = Path(artifact_dir) / f"{model_name}{suffix}_model"
     xai_dir = model_dir / "xai"
@@ -319,7 +325,7 @@ def _run_training(
     compatibility = stable_hash({
         "model": model_name, "base": base, "device": device, "config": study_config,
         "split_sha256": params.get('experiment', {}).get('split_sha256'),
-        "data_and_splits": fingerprint, "space": search_space or inspect.getsource(ModelClass.get_optuna_space),
+        "data_and_splits": study_fingerprint, "space": search_space or inspect.getsource(ModelClass.get_optuna_space),
         "model_implementation": inspect.getsource(inspect.getmodule(ModelClass)),
         "study_data": make_study_name(model_name + suffix, X, y, study_config),
     })
