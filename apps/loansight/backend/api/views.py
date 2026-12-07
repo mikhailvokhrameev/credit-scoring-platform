@@ -166,6 +166,9 @@ class CompareModelsView(APIView):
 
 
 class MLModelListView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
     def get(self, request):
         return Response(ServingClient().catalog())
 
@@ -179,15 +182,24 @@ class MLModelClearView(APIView):
 
 
 class ClientPresetsView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
     def get(self, request):
         return Response(ServingClient().presets(request.query_params))
 
 
 class ClientSearchView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
     def get(self, request):
         return Response(ServingClient().search(request.query_params))
 
 
 class ClientFeaturesView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
     def get(self, request, sk_id_curr):
         return Response(ServingClient().client(sk_id_curr, request.query_params))

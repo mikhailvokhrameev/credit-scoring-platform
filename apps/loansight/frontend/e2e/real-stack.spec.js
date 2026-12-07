@@ -21,3 +21,10 @@ test('synthetic release serves a real assessment', async ({ page }) => {
   expect(result.results[0].probability).toBeLessThanOrEqual(1);
   await expect(page.getByRole('heading', { name: 'Assessment Result' })).toBeVisible();
 });
+
+
+test('history survives backend restart without an account', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Experiments Log' }).click();
+  await expect(page.getByText(/credit_scoring_logreg/).first()).toBeVisible();
+});
