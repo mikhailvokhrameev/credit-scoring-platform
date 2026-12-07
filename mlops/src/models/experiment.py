@@ -5,11 +5,48 @@ import hashlib
 import json
 from pathlib import Path
 
+import pandas as pd
 import yaml
 from optuna.distributions import CategoricalDistribution, FloatDistribution, IntDistribution
 
 from src.config import ROOT, load_params
+from src.data.split import make_holdout_ids
 from src.models.train import MODEL_REGISTRY, run_training
+
+
+def data_version(data_dir, base=False):
+    """Content identity of the prepared training inputs and their source table."""
+    processed = data_dir / ('processed_base' if base else 'processed')
+    paths = [data_dir / 'cache/application_train.parquet', processed / 'train_features.parquet',
+             processed / 'tables.joblib']
+    digest = hashlib.sha256()
+    for path in paths:
+        digest.update(path.name.encode())
+        with path.open('rb') as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b''):
+                digest.update(block)
+    return 'sha256:' + digest.hexdigest()
+
+
+def verify_split(data_dir, params, base, research):
+    raw = pd.read_parquet(data_dir / 'cache/application_train.parquet')
+    expected = set(make_holdout_ids(raw.SK_ID_CURR, raw.TARGET, params['data']['holdout_size'], params['seed']))
+    actual = set(json.loads((data_dir / 'processed/holdout_ids.json').read_text()))
+    if expected != actual:
+        raise ValueError('Prepared split does not match configured seed and holdout size')
+    processed = data_dir / ('processed_base' if base else 'processed')
+    train = pd.read_parquet(processed / 'train_features.parquet', columns=['SK_ID_CURR', 'TARGET'])
+    source = raw.loc[~raw.SK_ID_CURR.isin(actual), ['SK_ID_CURR', 'TARGET']].sort_values(
+        'SK_ID_CURR').reset_index(drop=True)
+    train = train.sort_values('SK_ID_CURR').reset_index(drop=True)
+    if not source.equals(train):
+        raise ValueError('Prepared training rows do not match the source split')
+    if not research:
+        holdout = pd.read_parquet(processed / 'holdout_features.parquet')
+        source_holdout = raw.loc[raw.SK_ID_CURR.isin(actual)].sort_values('SK_ID_CURR').reset_index(drop=True)
+        holdout = holdout.sort_values('SK_ID_CURR').reset_index(drop=True)
+        if not source_holdout.equals(holdout):
+            raise ValueError('Prepared holdout does not match the source split')
 
 
 def _merge(target, updates, path='params'):
@@ -28,6 +65,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('config', type=Path, help='Named YAML configuration')
     parser.add_argument('--data-dir', type=Path)
+    parser.add_argument('--data-version', help='Expected sha256 version of prepared training inputs')
     parser.add_argument('--artifact-dir', type=Path)
     parser.add_argument('--device', choices=['cpu', 'gpu'])
     parser.add_argument('--trials', type=int)
@@ -37,8 +75,11 @@ def main(argv=None):
     config = yaml.safe_load(args.config.read_text())
     if not isinstance(config, dict):
         raise ValueError('Configuration must be a mapping')
+    if args.data_version:
+        config['data_version'] = args.data_version
     allowed = {'name', 'model', 'mode', 'data_version', 'data_dir', 'artifact_dir', 'device',
-               'features', 'params', 'fixed_params', 'threshold', 'search_space', 'split_sha256'}
+               'features', 'params', 'fixed_params', 'threshold', 'search_space', 'split_sha256',
+               'monitoring_data_sha256'}
     unknown = config.keys() - allowed
     if unknown:
         raise ValueError(f'Unknown configuration keys: {sorted(unknown)}')
@@ -105,13 +146,28 @@ def main(argv=None):
         raise ValueError('A fixed threshold is only accepted for a candidate')
     data_dir = (args.data_dir or Path(config.get('data_dir', ROOT / 'data'))).resolve()
     artifact_dir = (args.artifact_dir or Path(config.get('artifact_dir', ROOT / 'artifacts'))).resolve()
+    actual_version = data_version(data_dir, feature_mode == 'base')
+    if config['data_version'] != actual_version:
+        raise ValueError(f'Prepared data does not match data_version; actual version is {actual_version}')
+    verify_split(data_dir, params, feature_mode == 'base', config['mode'] == 'research')
     split_file = data_dir / 'processed' / 'holdout_ids.json'
     split_hash = hashlib.sha256(split_file.read_bytes()).hexdigest()
     if config.get('split_sha256') and config['split_sha256'] != split_hash:
         raise ValueError('Prepared split does not match split_sha256')
+    monitoring_hash = None
+    if config['mode'] == 'candidate':
+        processed = data_dir / ('processed_base' if feature_mode == 'base' else 'processed')
+        digest = hashlib.sha256()
+        with (processed / 'test_features.parquet').open('rb') as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b''):
+                digest.update(block)
+        monitoring_hash = digest.hexdigest()
+        if config.get('monitoring_data_sha256') and config['monitoring_data_sha256'] != monitoring_hash:
+            raise ValueError('Prepared monitoring data does not match monitoring_data_sha256')
     effective = copy.deepcopy(config)
     effective.update(device=device, data_dir=str(data_dir), artifact_dir=str(artifact_dir),
-                     params=copy.deepcopy(params), resume_study=args.resume_study, split_sha256=split_hash)
+                     params=copy.deepcopy(params), resume_study=args.resume_study, split_sha256=split_hash,
+                     monitoring_data_sha256=monitoring_hash)
     params['experiment'] = effective
     print('Effective configuration:', json.dumps(effective, indent=2, ensure_ascii=False), flush=True)
     run_training(config['model'], params, data_dir=data_dir, artifact_dir=artifact_dir, trials=trials,

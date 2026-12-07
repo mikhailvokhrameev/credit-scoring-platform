@@ -1,7 +1,7 @@
 name: candidate-logreg
 model: logreg
 mode: candidate
-data_version: local-prepared-data
+data_version: "sha256:replace-with-prepared-data-version"
 features: full
 device: cpu
 params:

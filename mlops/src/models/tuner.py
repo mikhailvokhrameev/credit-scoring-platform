@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import time
 from typing import Type
 
 import mlflow
@@ -45,6 +46,7 @@ class OptunaHPOTuner:
         self.study_name = study_name
         self.base_params = base_params
         self.search_space = search_space
+        self.seed = seed
         if resume:
             self.study = optuna.load_study(
                 study_name=self.study_name, storage=self.storage, sampler=TPESampler(seed=seed)
@@ -110,7 +112,15 @@ class OptunaHPOTuner:
                     mlflow.set_tag("status", "failed")
                     raise
 
-        self.study.optimize(objective, n_trials=n_trials, timeout=timeout, catch=(Exception,))
+        # Seed each trial from its persisted position so restarting a study does not
+        # replay the sampler's startup sequence. Existing trials still inform TPE.
+        started = time.monotonic()
+        for _ in range(n_trials):
+            remaining = timeout - (time.monotonic() - started)
+            if remaining <= 0:
+                break
+            self.study.sampler = TPESampler(seed=self.seed + len(self.study.trials))
+            self.study.optimize(objective, n_trials=1, timeout=remaining, catch=(Exception,))
 
         if not any(t.state == TrialState.COMPLETE for t in self.study.trials):
             msg = next((t.user_attrs["error"] for t in self.study.trials if "error" in t.user_attrs), "unknown")

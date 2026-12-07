@@ -3,25 +3,41 @@ import json
 import pytest
 from mlflow.tracking import MlflowClient
 
-from src.models.experiment import main
+from src.models.experiment import data_version, main
 from src.models.logreg_model import LogRegModel
 from src.models.tuner import OptunaHPOTuner
 from src.models.verify_registration import main as verify_registration
+from tests.conftest import synthetic_df
+
+
+def prepare_version(data_dir):
+    cache = data_dir / 'cache'
+    cache.mkdir(exist_ok=True)
+    raw = synthetic_df()
+    for column in ('AMT_ANNUITY', 'AMT_INCOME_TOTAL', 'AMT_GOODS_PRICE'):
+        raw[column] = 100.0
+    for column in ('DAYS_EMPLOYED', 'OWN_CAR_AGE', 'DAYS_LAST_PHONE_CHANGE'):
+        raw[column] = 1.0
+    raw.to_parquet(cache / 'application_train.parquet', index=False)
+    return data_version(data_dir)
 
 
 def test_research_runs_are_independent_and_do_not_need_holdout(synthetic_data_dir, tmp_path):
+    version = prepare_version(synthetic_data_dir)
     processed = synthetic_data_dir / 'processed'
     (processed / 'holdout_features.parquet').unlink()
     (processed / 'test_features.parquet').unlink()
     config = tmp_path / 'experiment.yaml'
-    config.write_text('''name: baseline
+    config.write_text(f'''name: baseline
 model: logreg
 mode: research
-data_version: synthetic
+data_version: {version}
 params:
-  cv: {n_splits: 2}
-  hpo: {trials: 0}
-fixed_params: {C: 1.0}
+  seed: 0
+  data: {{holdout_size: 0.2}}
+  cv: {{n_splits: 2}}
+  hpo: {{trials: 0}}
+fixed_params: {{C: 1.0}}
 ''')
     args = [str(config), '--data-dir', str(synthetic_data_dir), '--artifact-dir', str(tmp_path / 'artifacts')]
     main(args)
@@ -52,30 +68,89 @@ fixed_params: {C: 1.0}
 
 
 def test_rejects_wrong_prepared_split(synthetic_data_dir, tmp_path):
+    version = prepare_version(synthetic_data_dir)
     config = tmp_path / 'experiment.yaml'
-    config.write_text('''name: baseline
+    config.write_text(f'''name: baseline
 model: logreg
 mode: research
-data_version: synthetic
+data_version: {version}
 split_sha256: incorrect
 params:
-  hpo: {trials: 0}
-fixed_params: {C: 1.0}
+  seed: 0
+  data: {{holdout_size: 0.2}}
+  hpo: {{trials: 0}}
+fixed_params: {{C: 1.0}}
 ''')
     with pytest.raises(ValueError, match='split_sha256'):
         main([str(config), '--data-dir', str(synthetic_data_dir)])
 
 
-def test_candidate_records_fixed_threshold(synthetic_data_dir, tmp_path, monkeypatch):
+def test_rejects_seed_that_does_not_match_prepared_split(synthetic_data_dir, tmp_path):
+    version = prepare_version(synthetic_data_dir)
+    config = tmp_path / 'experiment.yaml'
+    config.write_text(f'''name: baseline
+model: logreg
+mode: research
+data_version: {version}
+params:
+  seed: 1
+  data: {{holdout_size: 0.2}}
+  hpo: {{trials: 0}}
+fixed_params: {{C: 1.0}}
+''')
+    with pytest.raises(ValueError, match='configured seed and holdout size'):
+        main([str(config), '--data-dir', str(synthetic_data_dir)])
+
+
+def test_rejects_changed_prepared_training_data(synthetic_data_dir, tmp_path):
+    version = prepare_version(synthetic_data_dir)
+    train_path = synthetic_data_dir / 'processed/train_features.parquet'
+    train_path.write_bytes(train_path.read_bytes() + b'changed')
+    config = tmp_path / 'experiment.yaml'
+    config.write_text(f'''name: baseline
+model: logreg
+mode: research
+data_version: {version}
+params:
+  hpo: {{trials: 0}}
+fixed_params: {{C: 1.0}}
+''')
+    with pytest.raises(ValueError, match='does not match data_version'):
+        main([str(config), '--data-dir', str(synthetic_data_dir)])
+
+
+def test_candidate_rejects_changed_monitoring_data(synthetic_data_dir, tmp_path):
+    version = prepare_version(synthetic_data_dir)
     config = tmp_path / 'candidate.yaml'
-    config.write_text('''name: candidate
+    config.write_text(f'''name: candidate
 model: logreg
 mode: candidate
-data_version: synthetic
+data_version: {version}
+monitoring_data_sha256: incorrect
 params:
-  cv: {n_splits: 2}
-  hpo: {trials: 0}
-fixed_params: {C: 0.5}
+  seed: 0
+  data: {{holdout_size: 0.2}}
+  hpo: {{trials: 0}}
+fixed_params: {{C: 0.5}}
+threshold: 0.23
+''')
+    with pytest.raises(ValueError, match='monitoring_data_sha256'):
+        main([str(config), '--data-dir', str(synthetic_data_dir)])
+
+
+def test_candidate_records_fixed_threshold(synthetic_data_dir, tmp_path, monkeypatch):
+    version = prepare_version(synthetic_data_dir)
+    config = tmp_path / 'candidate.yaml'
+    config.write_text(f'''name: candidate
+model: logreg
+mode: candidate
+data_version: {version}
+params:
+  seed: 0
+  data: {{holdout_size: 0.2}}
+  cv: {{n_splits: 2}}
+  hpo: {{trials: 0}}
+fixed_params: {{C: 0.5}}
 threshold: 0.23
 ''')
     main([str(config), '--data-dir', str(synthetic_data_dir), '--artifact-dir', str(tmp_path / 'artifacts')])

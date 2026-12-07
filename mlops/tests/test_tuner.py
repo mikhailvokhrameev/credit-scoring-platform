@@ -59,3 +59,15 @@ def test_base_params_reach_search_space(tmp_path, synth, monkeypatch):
     assert seen[0]["device_type"] == "gpu"
     assert result["device_type"] == "gpu"
     assert result["device"] == "gpu"
+
+
+def test_resume_preserves_trial_sequence(tmp_path, synth):
+    X, y = features(synth), synth["TARGET"]
+    storage = f"sqlite:///{tmp_path}/studies.db"
+    uninterrupted = OptunaHPOTuner(LogRegModel, storage, "whole", 42, {}, compatibility="same")
+    uninterrupted.optimize(X, y, n_trials=4, timeout=120, cv_kwargs=CV_KWARGS)
+    first = OptunaHPOTuner(LogRegModel, storage, "resumed", 42, {}, compatibility="same")
+    first.optimize(X, y, n_trials=2, timeout=120, cv_kwargs=CV_KWARGS)
+    resumed = OptunaHPOTuner(LogRegModel, storage, "resumed", 42, {}, resume=True, compatibility="same")
+    resumed.optimize(X, y, n_trials=2, timeout=120, cv_kwargs=CV_KWARGS)
+    assert [trial.params for trial in resumed.study.trials] == [trial.params for trial in uninterrupted.study.trials]

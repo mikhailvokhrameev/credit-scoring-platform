@@ -1,7 +1,7 @@
 name: research-logreg
 model: logreg
 mode: research
-data_version: local-prepared-data
+data_version: "sha256:replace-with-prepared-data-version"
 features: full
 device: cpu
 params:
