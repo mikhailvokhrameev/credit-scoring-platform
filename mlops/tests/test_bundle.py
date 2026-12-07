@@ -41,6 +41,21 @@ def publish(state, wrapper):
     return run.info.run_id
 
 
+def test_export_during_training_records_training_date(source, tmp_path):
+    state, X = source
+    wrapper = MODEL_REGISTRY['logreg']().fit(X, np.array([0, 1]))
+    joblib.dump(wrapper, state / 'model.joblib')
+    with mlflow.start_run() as run:
+        record_training_config(joblib.load(state / 'feature_builder.joblib').params)
+        mlflow.log_metrics({'holdout_roc_auc': .75, 'holdout_fairness_min_di': .9})
+        mlflow.log_dict({'best_business_threshold': .4}, 'inference/thresholds.json')
+        mlflow.log_artifacts(str(state), 'inference_state')
+        bundle = export_bundle(run.info.run_id, tmp_path / 'bundle',
+                               {'mlflow': {'tracking_uri': mlflow.get_tracking_uri()}})
+        trained_at = validate_bundle(bundle)['provenance']['trained_at']
+        assert datetime.fromisoformat(trained_at).tzinfo is not None
+
+
 @pytest.mark.parametrize("name", list(MODEL_REGISTRY))
 def test_wrapper_roundtrip(name, source, tmp_path, tables):
     state, X = source

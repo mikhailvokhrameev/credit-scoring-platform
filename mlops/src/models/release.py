@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import uuid
 from contextlib import suppress
+from datetime import datetime, timezone
 from pathlib import Path
 
 import joblib
@@ -38,10 +39,12 @@ def approved_versions(client, models):
                 raise ValueError('Invalid approval')
         except (KeyError, TypeError, ValueError):
             raise ValueError(f'No valid approval for {name} version {number}') from None
-        if client.get_run(version.run_id).info.status != 'FINISHED':
+        run = client.get_run(version.run_id)
+        if run.info.status != 'FINISHED' or run.info.end_time is None:
             raise ValueError('Approved run must be FINISHED')
         approved.append({'registered_name': name, 'version': str(version.version), 'run_id': version.run_id,
-                         'approved_checksum': decision['bundle_checksum']})
+                         'approved_checksum': decision['bundle_checksum'],
+                         'trained_at': datetime.fromtimestamp(run.info.end_time / 1000, timezone.utc).isoformat()})
     return approved
 
 
@@ -78,9 +81,12 @@ def _release_path(root, release_id):
 
 
 def _default_version(ranked, protocols):
-    if len(ranked) > 1 and (None in protocols or len(protocols) != 1):
-        raise ValueError('Models require the same recorded OOF protocol to select a default')
-    _, _, name, version = min(ranked)
+    # The first explicitly selected version anchors the comparable group. Unknown
+    # protocols stand alone, so their OOF scores are never compared to another run.
+    first = protocols[0]
+    comparable = [ranked[0]] if first is None else [rank for rank, protocol in zip(ranked, protocols)
+                                                    if protocol == first]
+    _, _, name, version = min(comparable)
     return {'registered_name': name, 'version': version}
 
 
@@ -88,7 +94,7 @@ def _validate_release(path, release_id):
     manifest = ReleaseManifest.model_validate_json((path / 'release.json').read_text()).model_dump()
     if manifest['release_version'] != 1 or manifest['release_id'] != release_id or not manifest['models']:
         raise ValueError('Invalid release manifest')
-    seen, ranked, protocols = set(), [], set()
+    seen, ranked, protocols = set(), [], []
     for entry in manifest['models']:
         key = (entry['registered_name'], entry['version'])
         if key in seen:
@@ -106,7 +112,7 @@ def _validate_release(path, release_id):
         metadata, snapshot = _validate({**entry, **paths})
         metrics = metadata['metrics']
         ranked.append((metrics['final_oof_business_loss'], -metrics['final_oof_roc_auc'], *key))
-        protocols.add(metadata['provenance'].get('tags', {}).get('oof_protocol_id'))
+        protocols.append(metadata['provenance'].get('tags', {}).get('oof_protocol_id'))
         cohort = ''.join(snapshot['checksums'][n] for n in ('application.parquet', 'history.parquet'))
         if entry['snapshot_id'] != hashlib.sha256(cohort.encode()).hexdigest():
             raise ValueError('Snapshot identity mismatch')
@@ -210,7 +216,7 @@ def assemble_release(candidates, output_dir, release_id, activate=False):
         raise FileExistsError(destination)
     staging = Path(tempfile.mkdtemp(prefix='.stage-', dir=output_dir))
     try:
-        entries, ranked, seen, protocols = [], [], set(), set()
+        entries, ranked, seen, protocols = [], [], set(), []
         for index, source in enumerate(candidates):
             key = (source['registered_name'], source['version'])
             if key in seen:
@@ -222,7 +228,7 @@ def assemble_release(candidates, output_dir, release_id, activate=False):
             shutil.copytree(source['snapshot'], snapshot)
             candidate = {**source, 'bundle': bundle, 'snapshot': snapshot}
             metadata, snapshot_manifest = _validate(candidate)
-            protocols.add(metadata['provenance'].get('tags', {}).get('oof_protocol_id'))
+            protocols.append(metadata['provenance'].get('tags', {}).get('oof_protocol_id'))
             metrics = metadata['metrics']
             ranked.append((metrics['final_oof_business_loss'], -metrics['final_oof_roc_auc'],
                            source['registered_name'], source['version']))
@@ -231,7 +237,7 @@ def assemble_release(candidates, output_dir, release_id, activate=False):
                 'bundle': str(relative / 'bundle'), 'bundle_checksum': checksum(bundle / 'manifest.json'),
                 'snapshot': str(relative / 'snapshot'), 'snapshot_checksum': checksum(snapshot / 'manifest.json'),
                 'snapshot_id': hashlib.sha256(cohort.encode()).hexdigest(),
-            })
+            } | ({'trained_at': source['trained_at']} if source.get('trained_at') else {}))
         manifest = {'release_version': 1, 'release_id': release_id,
                     'default': _default_version(ranked, protocols), 'models': entries}
         ReleaseManifest.model_validate(manifest)
@@ -270,7 +276,7 @@ def main():
     client = MlflowClient(tracking_uri=params['mlflow']['tracking_uri'])
     versions = approved_versions(client, args.model_version)
     if not versions:
-        raise ValueError('No promotion-approved current challengers')
+        raise ValueError('No promotion-approved versions selected')
     from src.data.loader import DataLoader
     from src.features.export_demo import export_demo_snapshot
     demo = params['demo']

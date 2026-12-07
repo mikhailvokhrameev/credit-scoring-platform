@@ -52,14 +52,29 @@ def test_default_uses_oof_not_holdout(tmp_path, tables):
 
 
 def test_default_does_not_rank_incompatible_oof_protocols(tmp_path, tables):
-    a = candidate(tmp_path, 'a', tables)
-    b = candidate(tmp_path, 'b', tables)
+    a = candidate(tmp_path, 'a', tables, loss=10)
+    b = candidate(tmp_path, 'b', tables, loss=1)
     path = b['bundle'] / 'metadata.json'
     metadata = json.loads(path.read_text())
     metadata['provenance']['tags']['oof_protocol_id'] = 'other-protocol'
     path.write_text(json.dumps(metadata))
-    with pytest.raises(ValueError, match='OOF protocol'):
-        release.assemble_release([a, b], tmp_path / 'releases', 'incompatible')
+    path = release.assemble_release([a, b], tmp_path / 'releases', 'incompatible')
+    assert json.loads(path.read_text())['default']['registered_name'] == a['registered_name']
+
+
+def test_legacy_versions_are_published_without_comparing_unknown_protocols(tmp_path, tables):
+    a = candidate(tmp_path, 'a', tables, loss=10)
+    b = candidate(tmp_path, 'b', tables, loss=1)
+    b['registered_name'], b['version'] = a['registered_name'], '2'
+    for candidate_version in (a, b):
+        path = candidate_version['bundle'] / 'metadata.json'
+        metadata = json.loads(path.read_text())
+        metadata['provenance']['tags'].pop('oof_protocol_id')
+        path.write_text(json.dumps(metadata))
+    result = release.assemble_release([a, b], tmp_path / 'releases', 'legacy', activate=True)
+    manifest = json.loads(result.read_text())
+    assert [(entry['version'], entry['run_id']) for entry in manifest['models']] == [('1', 'a'), ('2', 'b')]
+    assert manifest['default'] == {'registered_name': a['registered_name'], 'version': '1'}
 
 
 def test_release_rejects_missing_thresholds(tmp_path, tables):

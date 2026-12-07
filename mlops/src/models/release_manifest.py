@@ -13,6 +13,7 @@ class ModelRef(ClosedModel):
 
 class ReleaseEntry(ModelRef):
     run_id: str = Field(min_length=1)
+    trained_at: str | None = None
     bundle: str
     bundle_checksum: str = Field(pattern=r"^[a-f0-9]{64}$")
     snapshot: str
