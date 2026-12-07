@@ -59,7 +59,7 @@ stages:
       - xgb
       - catboost
     do:
-      cmd: python -m src.models.train --model ${item}
+      cmd: python -m src.models.train --model ${item} --isolated --dvc-outputs
       deps:
         - data/processed/train_features.parquet
         - data/processed/holdout_features.parquet
@@ -93,6 +93,23 @@ stages:
       metrics:
         - artifacts/${item}_model/metrics.json:
             cache: false
+
+  verify_registration:
+    foreach:
+      - logreg
+      - lgbm
+      - xgb
+      - catboost
+    do:
+      cmd: python -m src.models.verify_registration --model ${item}
+      always_changed: true
+      deps:
+        - artifacts/${item}_model/bundle
+        - src/models/verify_registration.py
+        - src/models/bundle.py
+        - src/config.py
+      params:
+        - mlflow
 
   demo:
     cmd: python -m src.features.export_demo

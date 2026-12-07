@@ -383,3 +383,23 @@ Models trained in this repository formed the core of **[LoanSight](https://githu
 LoanSight loads artifacts exported here, retrieves client data from a database, runs the selected model, and returns default probability along with a human-readable risk label (Low / Medium / High) and an interactive **SHAP waterfall chart**. The service supports side-by-side comparison of two models, manual feature overriding ("what-if" analysis), multi-currency, and experiment history.
 
 Thus, **this repository is the research and training engine**, while LoanSight serves as the product frontend wrapper around the resulting models.
+
+### Named experiment configurations
+
+Run from `mlops/` with prepared data:
+
+```bash
+python -m src.models.experiment configs/research-logreg.yaml
+```
+
+The command prints the effective configuration and logs progress and the MLflow run ID. It stores local results under `artifacts/runs/<run_id>/`. Research runs use CV/OOF and do not read the holdout or test partitions. `--data-dir`, `--artifact-dir`, `--device`, `--trials` and `--timeout` override configuration values. MLflow stores the effective configuration as a run artifact.
+
+For HPO, remove `fixed_params`, set `params.hpo.trials` to a positive number, and supply `search_space`, for example `C: {type: float, low: 0.0001, high: 10.0, log: true}`. New runs create new studies; use `--resume-study STUDY_NAME` to resume a compatible study. The study name is shown in the logs. Study compatibility includes training data, folds, feature preparation, model, device and search space; budgets may change.
+
+For a candidate, set `mode: candidate`, `params.hpo.trials: 0`, `fixed_params` and a numeric `threshold` between 0 and 1 before evaluating the holdout. The CLI does not prevent a researcher from rerunning a candidate against the same holdout; a new evaluation protocol is required after using holdout results to make changes.
+
+The named command consumes the existing prepared split in `data_dir`: changing `params.seed` or `params.data.holdout_size` does not rebuild or verify that split. Prepare it separately with the DVC data stages before a run. `data_version` is a descriptive label; the preparation fingerprint records the training inputs and fold plan. Both training CLIs keep independent run directories. DVC additionally copies the latest candidate to its stable tracked output paths. The old shared-only layout is available with `--no-isolated`.
+
+A full `dvc repro` also executes `verify_registration@<model>` even when training outputs were restored from cache. It fails if the bundle's run is missing, unfinished, or has no matching registered version in the configured MLflow. Run `dvc repro train@<model> --force` to train and register it in that target, then rerun the verification stage.
+
+The command records the SHA-256 of `processed/holdout_ids.json` in the effective configuration. To require a particular prepared split, set `split_sha256` to the recorded value; a mismatch fails before training. This checks identity, not how the split was produced.

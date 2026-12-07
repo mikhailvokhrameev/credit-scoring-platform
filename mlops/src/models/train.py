@@ -1,7 +1,10 @@
 import argparse
 import contextlib
+import inspect
 import json
 import logging
+import shutil
+import uuid
 from pathlib import Path
 
 import joblib
@@ -11,7 +14,7 @@ import pandas as pd
 from mlflow.tracking import MlflowClient
 from sklearn.model_selection import StratifiedKFold
 
-from src.config import ROOT, load_params
+from src.config import ROOT, load_params, stable_hash
 from src.evaluation.explainer import ModelExplainer
 from src.evaluation.fairness import age_groups, fairness_report, fairness_summary
 from src.evaluation.metrics import compute_all_metrics, evaluate_threshold, plot_reliability, reliability_table
@@ -184,6 +187,13 @@ def run_training(
     device: str = "cpu",
     base: bool = False,
     register: bool = True,
+    resume_study: str | None = None,
+    research: bool = False,
+    isolated: bool = False,
+    fixed_params: dict | None = None,
+    fixed_threshold: float | None = None,
+    search_space: dict | None = None,
+    dvc_outputs: bool = False,
 ) -> dict[str, float]:
     """HPO and CV on train, refit on the whole train, evaluate on the holdout exactly once.
 
@@ -206,11 +216,23 @@ def run_training(
         ValueError: if train and holdout share clients, the holdout does not match its ids, or
             the test features lack a selected feature.
     """
+    if resume_study is not None and trials <= 0:
+        raise ValueError("Resuming an Optuna study requires a positive trial budget")
+    if fixed_params is not None and trials:
+        raise ValueError("Fixed parameters cannot be combined with HPO")
+    if fixed_threshold is not None and not 0 <= fixed_threshold <= 1:
+        raise ValueError("Threshold must be between 0 and 1")
+    if dvc_outputs and (not isolated or research):
+        raise ValueError("DVC outputs require an isolated candidate run")
     previous_uri = mlflow.get_tracking_uri()  # set_tracking_uri is process-wide state
     try:
         return _run_training(
             model_name, params, data_dir=data_dir, artifact_dir=artifact_dir,
             trials=trials, device=device, base=base, register=register,
+            resume_study=resume_study,
+            research=research, isolated=isolated,
+            fixed_params=fixed_params, fixed_threshold=fixed_threshold, search_space=search_space,
+            dvc_outputs=dvc_outputs,
         )
     finally:
         mlflow.set_tracking_uri(previous_uri)
@@ -226,6 +248,13 @@ def _run_training(
     device: str = "cpu",
     base: bool = False,
     register: bool = True,
+    resume_study: str | None = None,
+    research: bool = False,
+    isolated: bool = False,
+    fixed_params: dict | None = None,
+    fixed_threshold: float | None = None,
+    search_space: dict | None = None,
+    dvc_outputs: bool = False,
 ) -> dict[str, float]:
     ModelClass = MODEL_REGISTRY[model_name]
     seed = params["seed"]
@@ -233,51 +262,69 @@ def _run_training(
     train_cfg = params["train"]
     suffix = "_base" if base else ""
 
-    train_df, holdout_df, _ = _load_split(data_dir, base)
     processed = Path(data_dir) / ('processed_base' if base else 'processed')
+    if research:
+        train_df = pd.read_parquet(processed / 'train_features.parquet')
+        holdout_df = None
+    else:
+        train_df, holdout_df, _ = _load_split(data_dir, base)
     tables = joblib.load(processed / 'tables.joblib')
-    test_df = pd.read_parquet(processed / 'test_features.parquet')
-    missing = set(train_df.columns) - {'TARGET'} - set(test_df.columns)
-    if missing:
-        raise ValueError(f'Missing application columns in test: {sorted(missing)}')
+    test_df = None if research else pd.read_parquet(processed / 'test_features.parquet')
+    if not research:
+        missing = set(train_df.columns) - {'TARGET'} - set(test_df.columns)
+        if missing:
+            raise ValueError(f'Missing application columns in test: {sorted(missing)}')
     # Split frames are authoritative; the persisted side tables remain raw.
     tables = {k: v for k, v in tables.items() if not k.startswith('application')}
-    tables['application'] = pd.concat([train_df, holdout_df, test_df], ignore_index=True)
+    tables['application'] = train_df if research else pd.concat([train_df, holdout_df, test_df], ignore_index=True)
     ids = train_df.SK_ID_CURR.to_numpy()
     X = train_df.drop(columns=['TARGET', 'SK_ID_CURR'])
     y = train_df['TARGET']
-    y_holdout = holdout_df['TARGET']
+    y_holdout = None if research else holdout_df['TARGET']
     early_stopping = ModelClass.n_estimators_key is not None
 
     def folds(count):
         return prepare_folds(tables, ids, y, params, base=base,
                              early_stopping=early_stopping, n_splits=count)
 
-    cv_folds = folds(params['cv']['n_splits'])
-    hpo_folds = (cv_folds if params['hpo']['n_splits'] == params['cv']['n_splits']
-                 else folds(params['hpo']['n_splits'])) if trials else None
     hpo_splits = list(StratifiedKFold(
         n_splits=params['hpo']['n_splits'], shuffle=True, random_state=seed
     ).split(ids, y))
+    cv_folds = folds(params['cv']['n_splits'])
+    hpo_folds = (cv_folds if params['hpo']['n_splits'] == params['cv']['n_splits']
+                 else prepare_folds(tables, ids, y, params, base=base, early_stopping=early_stopping,
+                                    splits=hpo_splits)) if trials else None
+    study_config = {k: v for k, v in params.items() if k not in ("mlflow", "hpo", "experiment")}
+    study_config["hpo"] = {k: v for k, v in params["hpo"].items() if k not in ("trials", "timeout")}
     fingerprint = preparation_fingerprint(
-        tables, ids, y, params, base, hpo_splits, early_stopping=early_stopping
+        tables, ids, y, study_config, base, hpo_splits, early_stopping=early_stopping
     )
 
     model_dir = Path(artifact_dir) / f"{model_name}{suffix}_model"
     xai_dir = model_dir / "xai"
-    xai_dir.mkdir(parents=True, exist_ok=True)
+    if not isolated:
+        xai_dir.mkdir(parents=True, exist_ok=True)
 
     mlflow.set_tracking_uri(params["mlflow"]["tracking_uri"])
     mlflow.set_experiment(params["mlflow"]["experiment"])
 
     base_params = {"device": device, ModelClass.seed_key: seed}
-    study_name = make_study_name(model_name + suffix, X, y, params) + "_" + fingerprint[:16]
+    compatibility = stable_hash({
+        "model": model_name, "base": base, "device": device, "config": study_config,
+        "split_sha256": params.get('experiment', {}).get('split_sha256'),
+        "data_and_splits": fingerprint, "space": search_space or inspect.getsource(ModelClass.get_optuna_space),
+        "model_implementation": inspect.getsource(inspect.getmodule(ModelClass)),
+        "study_data": make_study_name(model_name + suffix, X, y, study_config),
+    })
+    study_name = resume_study or f"{model_name}{suffix}_{uuid.uuid4().hex}"
 
     with mlflow.start_run(run_name=f"{model_name}{suffix}"):
         if trials > 0:
             with mlflow.start_run(run_name="HPO", nested=True):
                 tuner = OptunaHPOTuner(
-                    ModelClass, f"sqlite:///{(ROOT / 'optuna.db').as_posix()}", study_name, seed, base_params
+                    ModelClass, f"sqlite:///{(ROOT / 'optuna.db').as_posix()}", study_name, seed, base_params,
+                    resume=resume_study is not None, compatibility=compatibility,
+                    search_space=search_space,
                 )
                 logger.info(f"Starting {trials} HPO trials for {model_name}...")
                 best_params = tuner.optimize(
@@ -294,15 +341,21 @@ def _run_training(
                 )
                 logger.info(f"Best params found: {best_params}")
         else:
-            logger.info("Skipping HPO, using default parameters.")
-            best_params = dict(base_params)
+            logger.info("Skipping HPO, using %s parameters.", "fixed" if fixed_params is not None else "default")
+            best_params = dict(fixed_params or {}) | base_params
 
         # The base run keeps its metrics on the parent run (compare_models reads it there).
         final_run = contextlib.nullcontext() if base else mlflow.start_run(run_name="Final_Production", nested=True)
         with final_run:
+            run_id = mlflow.active_run().info.run_id
+            if isolated:
+                model_dir = Path(artifact_dir) / 'runs' / run_id / f"{model_name}{suffix}_model"
+                xai_dir = model_dir / 'xai'
+                xai_dir.mkdir(parents=True, exist_ok=False)
+            logger.info("Run ID: %s; artifacts: %s", run_id, model_dir)
             from src.models.bundle import record_training_config
             record_training_config(params)
-            logger.info("Starting FINAL production training")
+            logger.info("Starting %s evaluation", "CV/OOF" if research else "candidate")
             mlflow.log_params({
                 "fn_cost": fn_cost, "fp_cost": fp_cost, "top_n": params["features"]["top_n"],
                 "seed": seed, "study_name": study_name,
@@ -323,15 +376,28 @@ def _run_training(
                 f"PR-AUC={metrics['final_oof_average_precision']:.4f}"
             )
 
-            thresholds = cv_model.optimize_threshold(y.values, cv.oof, fn_cost=fn_cost, fp_cost=fp_cost)
+            thresholds = (cv_model.optimize_threshold(y.values, cv.oof, fn_cost=fn_cost, fp_cost=fp_cost)
+                          if fixed_threshold is None else {'best_business_threshold': fixed_threshold})
             mlflow.log_dict(thresholds, "inference/thresholds.json")
             oof_business = evaluate_threshold(
                 y.values, cv.oof, thresholds["best_business_threshold"], fn_cost, fp_cost
             )
             metrics |= {f"final_oof_{k}": float(v) for k, v in oof_business.items()}
 
+            if research:
+                metrics = {k: float(v) for k, v in metrics.items()}
+                mlflow.set_tag("evaluation_protocol", "cv_oof_no_holdout")
+                mlflow.log_params(best_params)
+                mlflow.log_metrics(metrics)
+                (model_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
+                (model_dir / "thresholds.json").write_text(json.dumps(thresholds, indent=2))
+                (model_dir / "preparation_fingerprint.txt").write_text(fingerprint)
+                mlflow.log_artifact(str(model_dir / "preparation_fingerprint.txt"), artifact_path="training")
+                logger.info("Research run completed: %s", run_id)
+                return metrics
+
             # Refit on the whole train with the median best iteration of the CV folds
-            final_params = cv_model.refit_params(cv)
+            final_params = dict(best_params) if fixed_params is not None else cv_model.refit_params(cv)
             mlflow.log_params(final_params)
             logger.info("Training final model on the whole train set")
             builder = FeatureBuilder(base=base)
@@ -403,6 +469,10 @@ def _run_training(
                 mlflow.log_artifact(str(model_dir / name), artifact_path="inference_state")
             export_bundle(mlflow.active_run().info.run_id, model_dir / "bundle", params)
 
+            if dvc_outputs:
+                # DVC tracks these stable paths; the original run directory remains immutable.
+                shutil.copytree(model_dir, Path(artifact_dir) / f"{model_name}{suffix}_model", dirs_exist_ok=True)
+
             logger.info(f"The pipeline for {model_name}{suffix} is successfully completed!")
     return metrics
 
@@ -420,6 +490,11 @@ def parse_args(params: dict) -> argparse.Namespace:
     parser.add_argument("--base", action="store_true",
                         help="Train on the base feature set (data/processed_base)")
     parser.add_argument("--params", type=Path, default=None, help="Path to params.yaml")
+    parser.add_argument("--resume-study", help="Explicitly resume a compatible Optuna study by name")
+    parser.add_argument("--research", action="store_true", help="CV/OOF only; never read the holdout")
+    parser.add_argument("--isolated", action=argparse.BooleanOptionalAction, default=True,
+                        help="Save artifacts under a unique MLflow run ID (default: enabled)")
+    parser.add_argument("--dvc-outputs", action="store_true", help="Copy an isolated candidate to DVC output paths")
     return parser.parse_args()
 
 
@@ -434,7 +509,9 @@ def main():
     run_training(
         args.model, params,
         data_dir=ROOT / "data", artifact_dir=ROOT / "artifacts",
-        trials=args.trials, device=args.device, base=args.base,
+        trials=args.trials, device=args.device, base=args.base, resume_study=args.resume_study,
+        research=args.research, isolated=args.isolated,
+        dvc_outputs=args.dvc_outputs,
     )
 
 
