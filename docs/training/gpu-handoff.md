@@ -161,6 +161,11 @@ come from each approved version's exact FINISHED run; compatible snapshots are
 exported from unlabeled Kaggle application_test. No holdout is scored by release.
 Default selection uses ascending `final_oof_business_loss`, descending
 `final_oof_roc_auc`, then algorithm name, without holdout optimization.
+Multi-model releases require matching recorded OOF protocol IDs, binding the
+prepared data, outer folds, costs and threshold policy. Older runs without this
+evidence must be re-run before inclusion in a multi-model release. The check is
+conservative: different prepared-data identities require separate releases even
+when they derive from the same raw cohort.
 `compute_all_metrics` does not calculate business loss: training explicitly uses
 `evaluate_threshold` on the same OOF predictions at the OOF business threshold,
 logging `final_oof_business_loss`, `final_oof_fn`, `final_oof_fp` and

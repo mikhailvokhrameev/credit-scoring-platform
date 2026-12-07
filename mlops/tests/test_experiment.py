@@ -66,6 +66,7 @@ fixed_params: {{C: 1.0}}
     main(args)
     runs = list((tmp_path / 'artifacts/runs').iterdir())
     assert len(runs) == 2
+    protocol_ids = []
     for run_dir in runs:
         metrics = json.loads((run_dir / 'logreg_model/metrics.json').read_text())
         assert 'final_oof_roc_auc' in metrics
@@ -73,6 +74,8 @@ fixed_params: {{C: 1.0}}
         run = MlflowClient().get_run(run_dir.name)
         assert run.info.status == 'FINISHED'
         assert run.data.tags['evaluation_protocol'] == 'cv_oof_no_holdout'
+        protocol_ids.append(run.data.tags['oof_protocol_id'])
+    assert protocol_ids[0] == protocol_ids[1]
 
 
 def test_candidate_rejects_search_and_unfixed_threshold(tmp_path):

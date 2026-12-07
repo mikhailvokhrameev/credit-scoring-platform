@@ -374,6 +374,25 @@ def _run_training(
         final_run = contextlib.nullcontext() if base else mlflow.start_run(run_name="Final_Production", nested=True)
         with final_run:
             run_id = mlflow.active_run().info.run_id
+            data_identity = None
+            if (Path(data_dir) / 'processed/split_manifest.json').exists():
+                from src.models.experiment import data_version
+                data_identity = data_version(Path(data_dir), base=base, research=research)
+                declared = params.get('experiment', {}).get('data_version')
+                if declared is not None and declared != data_identity:
+                    raise ValueError('Prepared data does not match declared data_version')
+            if data_identity:
+                protocol = {
+                    'version': 1,
+                    'data': data_identity,
+                    'ids': ids.tolist(),
+                    'targets': y.tolist(),
+                    'folds': [[train.tolist(), valid.tolist()] for train, valid in cv_splits],
+                    'fn_cost': fn_cost,
+                    'fp_cost': fp_cost,
+                    'threshold': {'fixed': fixed_threshold} if fixed_threshold is not None else 'optimized',
+                }
+                mlflow.set_tag('oof_protocol_id', stable_hash(protocol))
             if isolated:
                 model_dir = Path(artifact_dir) / 'runs' / run_id / f"{model_name}{suffix}_model"
                 xai_dir = model_dir / 'xai'

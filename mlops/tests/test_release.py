@@ -20,7 +20,8 @@ def candidate(tmp_path, name, tables, loss=10, holdout=.7):
     features = builder.transform_application(application, history).astype(float)
     schema = [{'name': name, 'dtype': str(dtype)} for name, dtype in features.dtypes.items()]
     metadata = {'feature_set_id': 'features', 'preprocessing_id': 'prep',
-                'provenance': {'run_id': name}, 'thresholds': {'best_business_threshold': .4},
+                'provenance': {'run_id': name, 'tags': {'oof_protocol_id': 'same-protocol'}},
+                'thresholds': {'best_business_threshold': .4},
                 'metrics': {'final_oof_business_loss': loss, 'final_oof_roc_auc': .8, 'holdout_roc_auc': holdout}}
     for file, value in [('metadata.json', metadata), ('thresholds.json', metadata['thresholds']),
                         ('schema.json', schema), ('manifest.json', {})]:
@@ -48,6 +49,17 @@ def test_default_uses_oof_not_holdout(tmp_path, tables):
     b = candidate(tmp_path, 'b', tables, loss=3, holdout=.99)
     result = release.assemble_release([b, a], tmp_path / 'releases', 'first')
     assert json.loads(result.read_text())['default']['registered_name'] == 'credit_scoring_a'
+
+
+def test_default_does_not_rank_incompatible_oof_protocols(tmp_path, tables):
+    a = candidate(tmp_path, 'a', tables)
+    b = candidate(tmp_path, 'b', tables)
+    path = b['bundle'] / 'metadata.json'
+    metadata = json.loads(path.read_text())
+    metadata['provenance']['tags']['oof_protocol_id'] = 'other-protocol'
+    path.write_text(json.dumps(metadata))
+    with pytest.raises(ValueError, match='OOF protocol'):
+        release.assemble_release([a, b], tmp_path / 'releases', 'incompatible')
 
 
 def test_release_rejects_missing_thresholds(tmp_path, tables):

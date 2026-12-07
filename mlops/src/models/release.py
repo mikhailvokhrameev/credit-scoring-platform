@@ -198,7 +198,7 @@ def assemble_release(candidates, output_dir, release_id, activate=False):
         raise FileExistsError(destination)
     staging = Path(tempfile.mkdtemp(prefix='.stage-', dir=output_dir))
     try:
-        entries, ranked, seen = [], [], set()
+        entries, ranked, seen, protocols = [], [], set(), set()
         for index, source in enumerate(candidates):
             key = (source['registered_name'], source['version'])
             if key in seen:
@@ -210,6 +210,7 @@ def assemble_release(candidates, output_dir, release_id, activate=False):
             shutil.copytree(source['snapshot'], snapshot)
             candidate = {**source, 'bundle': bundle, 'snapshot': snapshot}
             metadata, snapshot_manifest = _validate(candidate)
+            protocols.add(metadata['provenance'].get('tags', {}).get('oof_protocol_id'))
             metrics = metadata['metrics']
             ranked.append((metrics['final_oof_business_loss'], -metrics['final_oof_roc_auc'],
                            source['registered_name'], source['version']))
@@ -219,6 +220,8 @@ def assemble_release(candidates, output_dir, release_id, activate=False):
                 'snapshot': str(relative / 'snapshot'), 'snapshot_checksum': checksum(snapshot / 'manifest.json'),
                 'snapshot_id': hashlib.sha256(cohort.encode()).hexdigest(),
             })
+        if len(candidates) > 1 and (None in protocols or len(protocols) != 1):
+            raise ValueError('Models require the same recorded OOF protocol to select a default')
         _, _, name, version = min(ranked)
         manifest = {'release_version': 1, 'release_id': release_id,
                     'default': {'registered_name': name, 'version': version}, 'models': entries}
