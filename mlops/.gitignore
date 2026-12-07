@@ -232,7 +232,6 @@ data/**/*
 mlruns.db
 mlruns/
 *.db
-*.db.init.lock
 
 .DS_Store
 

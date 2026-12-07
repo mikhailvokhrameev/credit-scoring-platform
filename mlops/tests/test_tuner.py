@@ -1,4 +1,5 @@
 import copy
+import os
 import subprocess
 import sys
 import threading
@@ -105,8 +106,13 @@ def test_parallel_studies_initialize_fresh_storage(tmp_path):
         assert set(pool.map(create, range(2))) == {'study-0', 'study-1'}
 
 
-def test_parallel_processes_initialize_fresh_storage(tmp_path):
-    storage = f"sqlite:///{tmp_path / 'studies.db'}"
+@pytest.mark.parametrize(('use_uri_alias', 'different_tmpdir'), [(False, False), (True, True)])
+def test_parallel_processes_initialize_fresh_storage(tmp_path, use_uri_alias, different_tmpdir):
+    if different_tmpdir and os.name != 'posix':
+        pytest.skip('Shared lock directory across TMPDIR values is specific to POSIX')
+    database = tmp_path / 'studies.db'
+    storage = f"sqlite:///{database}"
+    alternative = f'sqlite:///file:{database}?uri=true' if use_uri_alias else storage
     code = '''import sys
 from src.models.logreg_model import LogRegModel
 from src.models.tuner import OptunaHPOTuner
@@ -114,11 +120,15 @@ print('ready', flush=True)
 sys.stdin.readline()
 OptunaHPOTuner(LogRegModel, sys.argv[1], sys.argv[2], 42, {})
 '''
-    processes = [
-        subprocess.Popen([sys.executable, '-c', code, storage, f'study-{index}'], cwd=ROOT,
-                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        for index in range(2)
-    ]
+    processes = []
+    for index, uri in enumerate((storage, alternative)):
+        temporary = tmp_path / f'temp-{index}'
+        temporary.mkdir()
+        env = dict(os.environ, TMPDIR=str(temporary)) if different_tmpdir else os.environ.copy()
+        processes.append(subprocess.Popen(
+            [sys.executable, '-c', code, uri, f'study-{index}'], cwd=ROOT, env=env,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ))
     try:
         assert all(process.stdout.readline().strip() == 'ready' for process in processes)
         for process in processes:
