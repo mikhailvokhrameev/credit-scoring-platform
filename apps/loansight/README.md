@@ -62,13 +62,8 @@ I gained experience working with:
 
 ### Key Features
 
-#### Authentication
-Sign up and sign in using email and password. JWT tokens are transferred via httpOnly cookies—the browser prevents JavaScript code from reading them, protecting against XSS attacks. The access token is automatically refreshed using the refresh endpoint.
-
-<div align="center">
-<img src="https://github.com/user-attachments/assets/720df1c8-fc94-4db4-bb34-4324b0c3fae2" width="800"><br>
-<em>Registration page</em>
-</div>
+#### Local workspace
+LoanSight opens directly on the experiment dashboard without registration. The model catalog and experiment history are shared by everyone who can access this local deployment. Experiments persist in the database across restarts; each prediction requires an explicit demo application ID. Model publication remains an operator action outside the UI. Existing account-owned history is not part of the local workspace.
 
 #### Credit Risk Assessment (Single Model Mode)
 The user enters a client ID from the database. The backend loads 200+ features for the client, applies the chosen ML model, and returns:

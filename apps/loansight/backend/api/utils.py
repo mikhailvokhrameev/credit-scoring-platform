@@ -5,10 +5,8 @@ from rest_framework.exceptions import ValidationError
 from .serving_client import ServingError
 
 
-def score(client, data, user, refs):
-    client_id = data.get("sk_id_curr", user.sk_id_curr)
-    if client_id is None:
-        raise ValidationError({"sk_id_curr": "A client ID is required."})
+def score(client, data, refs):
+    client_id = data["sk_id_curr"]
     catalog = client.catalog()
     overrides = dict(data.get("overrides", {}))
     categories = data.get("categorical_overrides", {})

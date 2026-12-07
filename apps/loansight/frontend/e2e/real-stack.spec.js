@@ -3,10 +3,7 @@ import { test, expect } from '@playwright/test';
 test.skip(!process.env.E2E_BASE_URL, 'Requires the synthetic real stack');
 
 test('synthetic release serves a real assessment', async ({ page }) => {
-  await page.goto('/login');
-  await page.getByPlaceholder('you@example.com').fill('e2e@example.com');
-  await page.locator('input[type=password]').fill('Synthetic-test-password-42');
-  await page.getByRole('button', { name: 'Sign In' }).click();
+  await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   await page.getByRole('button', { name: 'Select Client' }).click();
   await page.getByRole('button', { name: /first/ }).click();

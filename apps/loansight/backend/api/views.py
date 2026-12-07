@@ -125,39 +125,42 @@ class CurrentUserView(generics.RetrieveUpdateAPIView):
 
 class ExperimentViewSet(viewsets.ModelViewSet):
     serializer_class = ExperimentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
+    authentication_classes = []
     http_method_names = ["get", "post", "delete", "head", "options"]
 
     def get_queryset(self):
-        return Experiment.objects.filter(user=self.request.user).order_by("-created_at")
+        return Experiment.objects.filter(user__isnull=True).order_by("-created_at")
 
     def create(self, request):
         serializer = ScoreSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        client_id, results = score(ServingClient(), data, request.user, [data.get("model")])
-        experiment = Experiment.objects.create(user=request.user, sk_id_curr=client_id, results=results)
+        client_id, results = score(ServingClient(), data, [data.get("model")])
+        experiment = Experiment.objects.create(user=None, sk_id_curr=client_id, results=results)
         return Response(ExperimentSerializer(experiment).data, status=201)
 
 
 class ExperimentClearView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
+    authentication_classes = []
 
     def delete(self, request):
-        Experiment.objects.filter(user=request.user).delete()
+        Experiment.objects.filter(user__isnull=True).delete()
         return Response(status=204)
 
 
 class CompareModelsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
+    authentication_classes = []
 
     def post(self, request):
         serializer = CompareSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        client_id, results = score(ServingClient(), data, request.user, [data["model_a"], data["model_b"]])
+        client_id, results = score(ServingClient(), data, [data["model_a"], data["model_b"]])
         experiment = Experiment.objects.create(
-            user=request.user, sk_id_curr=client_id, experiment_type="compare", results=results
+            user=None, sk_id_curr=client_id, experiment_type="compare", results=results
         )
         return Response(ExperimentSerializer(experiment).data)
 

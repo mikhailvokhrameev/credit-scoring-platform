@@ -87,7 +87,7 @@ def test_catalog_read_only(auth_client, method, path):
     assert getattr(auth_client, method)(path, {}, format="json").status_code == 405
 
 
-def test_single_default_and_immutable_private_history(auth_client, second_user, serving):
+def test_single_default_and_immutable_shared_history(auth_client, second_user, serving):
     r = auth_client.post(
         "/api/experiments/",
         {"sk_id_curr": 100001, "overrides": {"EXT_SOURCE_1": None, "NAME_INCOME_TYPE": "Working"}},
@@ -101,9 +101,9 @@ def test_single_default_and_immutable_private_history(auth_client, second_user, 
     url = f"/api/experiments/{exp.pk}/"
     assert auth_client.patch(url, {"results": []}, format="json").status_code == 405
     auth_client.force_authenticate(second_user)
-    assert auth_client.get(url).status_code == 404
-    assert auth_client.delete(url).status_code == 404
-    assert auth_client.get("/api/experiments/").data == []
+    assert auth_client.get(url).status_code == 200
+    assert len(auth_client.get("/api/experiments/").data) == 1
+    assert auth_client.delete(url).status_code == 204
 
 
 @pytest.mark.parametrize("error,code", [(httpx.ReadTimeout("timeout"), 504), (httpx.ConnectError("offline"), 503)])

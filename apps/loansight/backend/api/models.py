@@ -15,7 +15,7 @@ class User(AbstractUser):
 
 
 class Experiment(models.Model):
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="experiments")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="experiments", null=True, blank=True)
     sk_id_curr = models.IntegerField()
     experiment_type = models.CharField(
         max_length=10, choices=[("single", "Single"), ("compare", "Compare")], default="single"

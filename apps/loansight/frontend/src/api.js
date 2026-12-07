@@ -11,32 +11,6 @@ const api = axios.create({
   },
 });
 
-// Response interceptor: on 401, try to refresh tokens via cookie, then retry.
-// Uses axios to avoid triggering this interceptor recursively.
-api.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    const originalRequest = error.config;
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      originalRequest._retry = true;
-      try {
-        await axios.post(
-          `${API_BASE_URL}/auth/refresh/`,
-          {},
-          { withCredentials: true },
-        );
-        return api(originalRequest);
-      } catch {
-        localStorage.removeItem("user");
-        if (window.location.pathname !== "/login") {
-          window.location.href = "/login";
-        }
-      }
-    }
-    return Promise.reject(error);
-  },
-);
-
 /**
  * Authentication Service Wrapper:
  * Bundles all API requests relative to user registration, credentials validation, and profile management.

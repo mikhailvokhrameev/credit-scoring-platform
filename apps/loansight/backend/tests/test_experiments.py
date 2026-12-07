@@ -13,8 +13,20 @@ def test_results_immutable_and_deletable(auth_client, user, serving):
     assert not Experiment.objects.exists()
 
 
-def test_clear_only_own_history(auth_client, user, second_user):
+def test_clear_only_local_workspace(api_client, user):
     Experiment.objects.create(user=user, sk_id_curr=1, results=[])
-    other = Experiment.objects.create(user=second_user, sk_id_curr=2, results=[])
-    assert auth_client.delete("/api/experiments/clear/").status_code == 204
-    assert list(Experiment.objects.values_list("pk", flat=True)) == [other.pk]
+    Experiment.objects.create(user=None, sk_id_curr=2, results=[])
+    assert api_client.delete("/api/experiments/clear/").status_code == 204
+    assert list(Experiment.objects.values_list("sk_id_curr", flat=True)) == [1]
+
+
+def test_guest_scores_and_reads_shared_history(api_client, serving):
+    assert api_client.post("/api/experiments/", {}, format="json").status_code == 400
+    response = api_client.post("/api/experiments/", {"sk_id_curr": 100001}, format="json")
+    assert response.status_code == 201
+    from rest_framework.test import APIClient
+    fresh_client = APIClient()
+    history = fresh_client.get("/api/experiments/")
+    assert history.status_code == 200
+    assert history.data[0]["id"] == response.data["id"]
+    assert history.data[0]["sk_id_curr"] == 100001

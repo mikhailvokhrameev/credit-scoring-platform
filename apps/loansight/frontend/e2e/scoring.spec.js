@@ -1,8 +1,7 @@
 import { test, expect } from "@playwright/test";
-test("login → client → what-if → prediction → comparison → immutable history", async ({
+test("guest → client → what-if → prediction → comparison → shared history", async ({
   page,
 }) => {
-  let loggedIn = false;
   let submitted = [];
   const a = { registered_name: "credit-lgbm", version: "17" },
     b = { registered_name: "credit-logreg", version: "3" };
@@ -60,15 +59,7 @@ test("login → client → what-if → prediction → comparison → immutable h
     const path = new URL(route.request().url()).pathname;
     let body = {};
     let status = 200;
-    if (path.endsWith("/auth/me/")) {
-      if (loggedIn)
-        body = { id: 1, email: "demo@example.com", first_name: "Demo" };
-      else {
-        status = 403;
-        body = { detail: "Not logged in" };
-      }
-    } else if (path.endsWith("/auth/login/")) loggedIn = true;
-    else if (path.endsWith("/models/")) body = catalog;
+    if (path.endsWith("/models/")) body = catalog;
     else if (path.includes("/clients/features/"))
       body = {
         client_id: 41,
@@ -115,16 +106,7 @@ test("login → client → what-if → prediction → comparison → immutable h
   });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const sessionRequest = page.waitForRequest(
-    (request) => new URL(request.url()).pathname === "/api/auth/me/",
-  );
-  await page.goto("/login");
-  expect(new URL((await sessionRequest).url()).origin).toBe(
-    new URL(page.url()).origin,
-  );
-  await page.getByPlaceholder("you@example.com").fill("demo@example.com");
-  await page.locator("input[type=password]").fill("example-secret");
-  await page.getByRole("button", { name: "Sign In" }).click();
+  await page.goto("/");
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await expect(page.getByRole("note")).toContainText("historical Home Credit");
   await page.getByRole("button", { name: "Select Client" }).click();
@@ -163,7 +145,7 @@ test("login → client → what-if → prediction → comparison → immutable h
     overrides: {},
   });
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  catalog.default = { ...a, version: "18" };
+  await page.reload();
   await page.getByRole("button", { name: "Experiments Log" }).click();
   await expect(page.getByText("credit-lgbm v17").first()).toBeVisible();
   await page.getByText("credit-lgbm v17").first().click();
@@ -174,9 +156,5 @@ test("login → client → what-if → prediction → comparison → immutable h
     .first()
     .boundingBox();
   expect(contributionBar.height).toBeGreaterThan(5);
-  await page.screenshot({
-    path: "/private/tmp/task10-history.png",
-    fullPage: true,
-  });
   expect(errors).toEqual([]);
 });

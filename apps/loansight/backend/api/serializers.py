@@ -62,7 +62,7 @@ class ModelRefSerializer(serializers.Serializer):
 
 
 class ScoreSerializer(serializers.Serializer):
-    sk_id_curr = serializers.IntegerField(required=False)
+    sk_id_curr = serializers.IntegerField()
     snapshot_id = serializers.CharField(required=False, max_length=200)
     model = ModelRefSerializer(required=False)
     overrides = serializers.DictField(required=False, default=dict)
