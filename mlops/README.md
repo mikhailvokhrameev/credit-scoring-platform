@@ -214,6 +214,31 @@ uv run python -m src.models.train --model catboost --trials 30 --device gpu
 
 > Quick draft model without HPO on a single table: `uv run python -m src.models.train --model lgbm --base --trials 0` (needs `uv run python -m src.features.pipeline_base` first). `--base` artifacts go to `artifacts/<model>_base_model/`; this is not a DVC stage and the folder is git-ignored. Its metrics live on the parent MLflow run.
 
+### Compare selected training runs
+
+From `mlops/`, pass the run IDs printed by training. Use the evaluation run ID
+that owns the metrics, such as the `Final_Production` child for full-feature runs.
+
+```bash
+uv run python -m src.evaluation.compare_runs RUN_ID_A RUN_ID_B --output comparison.json
+```
+
+The report goes to stdout by default. It uses `MLFLOW_TRACKING_URI` or the
+tracking URI in `params.yaml`. Pass `--tracking-uri` to select a different store.
+
+Each run includes its saved training configuration, logged parameters, thresholds,
+and evaluation protocol. The OOF and holdout sections report ROC-AUC, average
+precision, Brier score and business loss when available. Holdout results also
+include the logged fairness summaries. A JSON `null` indicates an unavailable
+artifact, identity, evaluation, or undefined metric.
+
+`different_conditions` lists recorded differences in prepared data, splits,
+evaluation fingerprints, and error costs. Each `oof_business_loss_rankings`
+list is ordered by increasing loss within one common OOF protocol and cost pair.
+Only completed runs with a finite OOF business loss and a verified-by-training
+protocol fingerprint enter those lists. Holdout results are shown for evaluation
+of the fixed candidate. Older runs can have fewer recorded identities.
+
 ### 5. Promotion to Champion
 
 ```bash

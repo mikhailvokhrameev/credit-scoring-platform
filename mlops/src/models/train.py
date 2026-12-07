@@ -15,6 +15,7 @@ from mlflow.tracking import MlflowClient
 from sklearn.model_selection import StratifiedKFold
 
 from src.config import ROOT, load_params, stable_hash
+from src.data.split import file_sha256
 from src.evaluation.explainer import ModelExplainer
 from src.evaluation.fairness import age_groups, fairness_report, fairness_summary
 from src.evaluation.metrics import compute_all_metrics, evaluate_threshold, plot_reliability, reliability_table
@@ -376,8 +377,15 @@ def _run_training(
         final_run = contextlib.nullcontext() if base else mlflow.start_run(run_name="Final_Production", nested=True)
         with final_run:
             run_id = mlflow.active_run().info.run_id
+            mlflow.set_tags({
+                "training_model": model_name,
+                "evaluation_protocol": "cv_oof_no_holdout" if research else "cv_oof_then_holdout",
+            })
+            if not research:
+                mlflow.set_tag("holdout_data_sha256", file_sha256(processed / "holdout_features.parquet"))
             data_identity = None
-            if (Path(data_dir) / 'processed/split_manifest.json').exists():
+            split_manifest = Path(data_dir) / "processed/split_manifest.json"
+            if split_manifest.exists():
                 from src.models.experiment import data_version
                 data_identity = data_version(Path(data_dir), base=base, research=research)
                 declared = params.get('experiment', {}).get('data_version')
@@ -394,7 +402,12 @@ def _run_training(
                     'fp_cost': fp_cost,
                     'threshold': {'fixed': fixed_threshold} if fixed_threshold is not None else 'optimized',
                 }
-                mlflow.set_tag('oof_protocol_id', stable_hash(protocol))
+                mlflow.set_tags({
+                    "data_version": data_identity,
+                    "split_sha256": file_sha256(split_manifest.with_name("holdout_ids.json")),
+                    "oof_folds_sha256": stable_hash({"ids": protocol["ids"], "folds": protocol["folds"]}),
+                    "oof_protocol_id": stable_hash(protocol),
+                })
             if isolated:
                 model_dir = Path(artifact_dir) / 'runs' / run_id / f"{model_name}{suffix}_model"
                 xai_dir = model_dir / 'xai'
@@ -437,7 +450,6 @@ def _run_training(
 
             if research:
                 metrics = {k: float(v) for k, v in metrics.items()}
-                mlflow.set_tag("evaluation_protocol", "cv_oof_no_holdout")
                 mlflow.log_params(best_params)
                 mlflow.log_metrics(metrics)
                 (model_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
