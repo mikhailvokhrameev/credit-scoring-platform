@@ -18,7 +18,7 @@ import ShapWaterfallChart from "../components/ShapWaterfallChart";
 import ModelTypeBadge from "../components/ModelTypeBadge";
 import ConfirmModal from "../components/ConfirmModal";
 import ClientSelector from "./ClientSelector";
-import FeatureOverridePanel from "../components/FeatureOverridePanel";
+import FeatureOverridePanel, { CATEGORICAL_FIELDS } from "../components/FeatureOverridePanel";
 
 const getRiskColor = (risk) => {
   if (!risk) return "text-muted";
@@ -470,12 +470,12 @@ export default function Dashboard() {
     setDraftSnapshot(first.snapshot_id);
     const numeric = {}, categorical = {};
     Object.entries(first.overrides || {}).forEach(([key, value]) => {
-      (["FLAG_OWN_CAR", "FLAG_OWN_REALTY", "NAME_FAMILY_STATUS", "NAME_EDUCATION_TYPE", "NAME_INCOME_TYPE"].includes(key) ? categorical : numeric)[key] = value;
+      (CATEGORICAL_FIELDS.some((field) => field.key === key) ? categorical : numeric)[key] = value;
     });
     setNumericOverrides(numeric);
     setCategoricalOverrides(categorical);
     setAssessmentMode(Object.keys(first.overrides || {}).length ? "manual" : "auto");
-    setThreshold(first.threshold == null ? "" : String(first.threshold));
+    setThreshold(first.experimental_threshold == null ? "" : String(first.experimental_threshold));
     setActiveTab("new-assessment");
     if (!models.some((entry) => modelKey(entry.model) === firstKey) ||
         (secondKey && !models.some((entry) => modelKey(entry.model) === secondKey)))
@@ -689,7 +689,12 @@ export default function Dashboard() {
               <label className="block text-sm font-medium mb-2">Experimental threshold (0–1)
                 <input aria-label="Experimental threshold" className="form-input" type="number" min="0" max="1" step="any" value={threshold} onChange={(e) => setThreshold(e.target.value)} placeholder="Model threshold" />
               </label>
-              {incompatible.length > 0 && <div role="alert" className="text-error">Incompatible edits: {incompatible.map(([key]) => key).join(", ")}. Reset or change these edits before running. <button type="button" onClick={resetOverrides}>Reset all changes</button></div>}
+              {incompatible.length > 0 && <div role="alert" className="text-error">Incompatible edits:
+                {incompatible.map(([key]) => <span key={key}> {key} <button type="button" onClick={() => {
+                  setNumericOverrides((old) => Object.fromEntries(Object.entries(old).filter(([name]) => name !== key)));
+                  setCategoricalOverrides((old) => Object.fromEntries(Object.entries(old).filter(([name]) => name !== key)));
+                }}>Reset {key}</button></span>)}. Reset or change these edits before running.
+              </div>}
               {catalogLoaded && models.length === 0 && <p>No release is available.</p>}
               {catalogLoaded && models.length === 1 && <p>A second model is required for comparison.</p>}
               {models.length >= 2 && !models.some((a, index) => models.slice(index + 1).some((b) => a.snapshot_id === b.snapshot_id)) && (

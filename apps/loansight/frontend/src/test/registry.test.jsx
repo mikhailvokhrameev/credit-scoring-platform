@@ -407,7 +407,7 @@ test("draft keeps edits and threshold after scoring and changing versions", asyn
 });
 
 test("history opens as a new draft and keeps the original result", async () => {
-  const saved = { ...experiment, results: [{ ...result, overrides: { AMT_CREDIT: 250 }, threshold: 0.3 }] };
+  const saved = { ...experiment, results: [{ ...result, overrides: { AMT_CREDIT: 250 }, threshold: 0.3, experimental_threshold: 0.3 }] };
   experimentsAPI.getAll.mockResolvedValue({ data: [saved] });
   render(<Dashboard />);
   fireEvent.click(screen.getByText("Experiments Log"));
@@ -432,6 +432,16 @@ test("incompatible edits remain visible and block scoring until explicitly reset
   fireEvent.change(selector, { target: { value: modelKey(refB) } });
   expect(await screen.findByRole("alert")).toHaveTextContent("FLAG_OWN_CAR");
   expect(screen.getByRole("button", { name: "Get Assessment" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Reset all changes" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reset FLAG_OWN_CAR" }));
   expect(screen.getByRole("button", { name: "Get Assessment" })).toBeEnabled();
+});
+
+test("reopening a canonical-threshold result does not set an experimental threshold", async () => {
+  experimentsAPI.getAll.mockResolvedValue({ data: [experiment] });
+  render(<Dashboard />);
+  fireEvent.click(screen.getByText("Experiments Log"));
+  fireEvent.click(await screen.findByText("credit-lgbm v17"));
+  fireEvent.click(screen.getByText("Open as new draft"));
+  await screen.findByText("Manual Override");
+  expect(screen.getByRole("spinbutton", { name: "Experimental threshold" })).toHaveValue(null);
 });

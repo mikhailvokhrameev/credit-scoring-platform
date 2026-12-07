@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 
-const CATEGORICAL_FIELDS = [
+export const CATEGORICAL_FIELDS = [
   { key: "FLAG_OWN_CAR", label: "Owns a Car" },
   { key: "FLAG_OWN_REALTY", label: "Owns Real Estate" },
   { key: "NAME_FAMILY_STATUS", label: "Marital Status" },

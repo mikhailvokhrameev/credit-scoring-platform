@@ -64,6 +64,7 @@ def score(client, data, refs):
             raise ServingError("Scoring service returned incompatible provenance")
         result["baseline"] = baseline
         result["canonical_threshold"] = result["threshold"]
+        result["experimental_threshold"] = data.get("threshold")
         if "threshold" in data:
             result["threshold"] = data["threshold"]
             result["risk_label"] = "Low" if result["probability"] < result["threshold"] else "High"

@@ -45,6 +45,7 @@ def test_what_if_saves_baseline_and_experimental_threshold(api_client, serving):
     assert result["threshold"] == 0.3
     assert result["risk_label"] == "Low"
     assert result["canonical_threshold"] == 0.15
+    assert result["experimental_threshold"] == 0.3
     history = api_client.get(f"/api/experiments/{response.data['id']}/")
     assert history.data["results"][0] == result
 
