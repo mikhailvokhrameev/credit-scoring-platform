@@ -284,16 +284,23 @@ def _run_training(
     early_stopping = ModelClass.n_estimators_key is not None
 
     def folds(count):
-        return prepare_folds(tables, ids, y, params, base=base,
-                             early_stopping=early_stopping, n_splits=count)
+        logger.info('Preparing %d folds for CV', count)
+        result = prepare_folds(tables, ids, y, params, base=base,
+                               early_stopping=early_stopping, n_splits=count)
+        logger.info('Prepared %d folds for CV', count)
+        return result
 
     hpo_splits = list(StratifiedKFold(
         n_splits=params['hpo']['n_splits'], shuffle=True, random_state=seed
     ).split(ids, y))
     cv_folds = folds(params['cv']['n_splits'])
-    hpo_folds = (cv_folds if params['hpo']['n_splits'] == params['cv']['n_splits']
-                 else prepare_folds(tables, ids, y, params, base=base, early_stopping=early_stopping,
-                                    splits=hpo_splits)) if trials else None
+    if trials and params['hpo']['n_splits'] != params['cv']['n_splits']:
+        logger.info('Preparing %d folds for HPO', len(hpo_splits))
+        hpo_folds = prepare_folds(tables, ids, y, params, base=base, early_stopping=early_stopping,
+                                  splits=hpo_splits)
+        logger.info('Prepared %d folds for HPO', len(hpo_splits))
+    else:
+        hpo_folds = cv_folds if trials else None
     study_config = {k: v for k, v in params.items() if k not in ("mlflow", "hpo", "experiment")}
     study_config["hpo"] = {k: v for k, v in params["hpo"].items() if k not in ("trials", "timeout")}
     fingerprint = preparation_fingerprint(

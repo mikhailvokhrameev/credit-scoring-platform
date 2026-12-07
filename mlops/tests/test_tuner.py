@@ -71,3 +71,19 @@ def test_resume_preserves_trial_sequence(tmp_path, synth):
     resumed = OptunaHPOTuner(LogRegModel, storage, "resumed", 42, {}, resume=True, compatibility="same")
     resumed.optimize(X, y, n_trials=2, timeout=120, cv_kwargs=CV_KWARGS)
     assert [trial.params for trial in resumed.study.trials] == [trial.params for trial in uninterrupted.study.trials]
+
+
+def test_configured_search_space_and_explicit_resume(tmp_path, synth, monkeypatch):
+    X, y = features(synth), synth["TARGET"]
+    monkeypatch.setattr(LogRegModel, 'cross_validate',
+                        lambda self, *args, **kwargs: CVResult(None, [], [self.params['C']], []))
+    storage = f"sqlite:///{tmp_path}/studies.db"
+    space = {'C': {'type': 'categorical', 'choices': [0.2, 0.4]}}
+    tuner = OptunaHPOTuner(LogRegModel, storage, 'configured', 42, {}, compatibility='same', search_space=space)
+    result = tuner.optimize(X, y, n_trials=2, timeout=30, cv_kwargs=CV_KWARGS)
+    assert result['C'] in [0.2, 0.4]
+    resumed = OptunaHPOTuner(LogRegModel, storage, 'configured', 42, {}, resume=True,
+                            compatibility='same', search_space=space)
+    resumed.optimize(X, y, n_trials=1, timeout=30, cv_kwargs=CV_KWARGS)
+    assert len(resumed.study.trials) == 3
+    assert all(trial.params['C'] in [0.2, 0.4] for trial in resumed.study.trials)

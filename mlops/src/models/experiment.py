@@ -3,6 +3,7 @@ import argparse
 import copy
 import hashlib
 import json
+import logging
 from pathlib import Path
 
 import pandas as pd
@@ -12,6 +13,8 @@ from optuna.distributions import CategoricalDistribution, FloatDistribution, Int
 from src.config import ROOT, load_params
 from src.data.split import file_sha256, ids_sha256, make_holdout_ids, training_targets_sha256
 from src.models.train import MODEL_REGISTRY, run_training
+
+logger = logging.getLogger(__name__)
 
 
 def data_version(data_dir, base=False, research=True):
@@ -24,6 +27,7 @@ def data_version(data_dir, base=False, research=True):
              processed / ('tables_train.joblib' if research else 'tables.joblib')]
     digest = hashlib.sha256()
     for path in paths:
+        logger.info('Hashing training input: %s', path)
         digest.update(path.name.encode())
         with path.open('rb') as stream:
             for block in iter(lambda: stream.read(1024 * 1024), b''):
@@ -159,6 +163,7 @@ def main(argv=None):
         raise ValueError('A fixed threshold is only accepted for a candidate')
     data_dir = (args.data_dir or Path(config.get('data_dir', ROOT / 'data'))).resolve()
     artifact_dir = (args.artifact_dir or Path(config.get('artifact_dir', ROOT / 'artifacts'))).resolve()
+    logger.info('Validating prepared data and split for %s', config['name'])
     actual_version = data_version(data_dir, feature_mode == 'base', research=config['mode'] == 'research')
     if config['data_version'] != actual_version:
         raise ValueError(f'Prepared data does not match data_version; actual version is {actual_version}')
