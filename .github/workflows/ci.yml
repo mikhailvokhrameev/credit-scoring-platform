@@ -22,13 +22,24 @@ jobs:
       - run: make integration
       - run: cd mlops && uv sync --locked --group dev
       - name: Train, gate and activate a synthetic release
-        run: cd mlops && MLFLOW_TRACKING_URI=http://127.0.0.1:${MLFLOW_PORT} uv run --locked python -m scripts.synthetic_release --output-dir ../artifacts/releases
+        run: cd mlops && MLFLOW_TRACKING_URI=http://127.0.0.1:${MLFLOW_PORT} uv run --locked python -m scripts.synthetic_release --two-versions --output-dir ../artifacts/releases
       - run: cd apps/loansight/frontend && npm ci && npx playwright install --with-deps chromium
       - name: Run real browser assessment
         run: |
           export E2E_MODEL_VERSION=$(python3 -c "import json; print(json.load(open('artifacts/releases/active/release.json'))['default']['version'])")
           cd apps/loansight/frontend
           E2E_BASE_URL=http://127.0.0.1:${FRONTEND_PORT} npx playwright test e2e/real-stack.spec.js --grep "synthetic release serves"
+      - name: Verify repeatable what-if experiments
+        run: |
+          cd apps/loansight/frontend
+          E2E_BASE_URL=http://127.0.0.1:${FRONTEND_PORT} npx playwright test e2e/what-if-real-stack.spec.js --grep "repeat and restore"
+      - name: Verify history while serving is unavailable
+        run: |
+          docker compose stop serving
+          cd apps/loansight/frontend
+          E2E_BASE_URL=http://127.0.0.1:${FRONTEND_PORT} E2E_OFFLINE_HISTORY=1 npx playwright test e2e/what-if-real-stack.spec.js --grep "saved results"
+          cd ../../..
+          docker compose up -d --wait serving
       - name: Verify history after backend restart
         run: |
           docker compose restart backend

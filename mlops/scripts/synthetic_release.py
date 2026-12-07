@@ -18,6 +18,7 @@ from tests.conftest import synthetic_data_dir
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir', type=Path, required=True)
+    parser.add_argument('--two-versions', action='store_true', help='Publish two distinct versions for what-if acceptance')
     args = parser.parse_args()
     params = load_params()
     params['cv']['n_splits'] = 3
@@ -42,21 +43,26 @@ def main():
                     extra['SK_ID_BUREAU'] = demo_ids
             tables[table_name] = pd.concat([frame, extra], ignore_index=True)
         joblib.dump(tables, tables_path)
-        run_training('logreg', params, data_dir=data, artifact_dir=work / 'artifacts', trials=0)
         client = MlflowClient(params['mlflow']['tracking_uri'])
         name = 'credit_scoring_logreg'
-        if not promote(name, params, client):
-            raise RuntimeError('Synthetic model failed the promotion gate')
-        version = client.get_model_version_by_alias(name, 'champion')
-        if client.get_run(version.run_id).info.status != 'FINISHED':
-            raise RuntimeError('Synthetic model run did not finish')
-        bundle = Path(client.download_artifacts(version.run_id, 'bundle', str(work)))
-        tables = joblib.load(data / 'processed/tables.joblib')
-        config = {**params['demo'], 'holdout_ids': str(data / 'processed/holdout_ids.json')}
-        snapshot = export_demo_snapshot(bundle, tables, work / 'snapshot', demo_config=config)
-        candidate = {'registered_name': name, 'version': str(version.version), 'run_id': version.run_id,
-                     'bundle': bundle, 'snapshot': snapshot}
-        print(assemble_release([candidate], args.output_dir, 'synthetic', activate=True))
+        candidates = []
+        for index in range(2 if args.two_versions else 1):
+            fixed = {'C': 1.0 + index * 0.01} if args.two_versions else None
+            run_training('logreg', params, data_dir=data, artifact_dir=work / f'artifacts-{index}',
+                         trials=0, fixed_params=fixed)
+            if not promote(name, params, client):
+                raise RuntimeError('Synthetic model failed the promotion gate')
+            version = client.get_model_version_by_alias(name, 'champion')
+            if client.get_run(version.run_id).info.status != 'FINISHED':
+                raise RuntimeError('Synthetic model run did not finish')
+            (work / f'download-{index}').mkdir()
+            bundle = Path(client.download_artifacts(version.run_id, 'bundle', str(work / f'download-{index}')))
+            tables = joblib.load(data / 'processed/tables.joblib')
+            config = {**params['demo'], 'holdout_ids': str(data / 'processed/holdout_ids.json')}
+            snapshot = export_demo_snapshot(bundle, tables, work / f'snapshot-{index}', demo_config=config)
+            candidates.append({'registered_name': name, 'version': str(version.version), 'run_id': version.run_id,
+                               'bundle': bundle, 'snapshot': snapshot})
+        print(assemble_release(candidates, args.output_dir, 'synthetic', activate=True))
 
 
 if __name__ == '__main__':
