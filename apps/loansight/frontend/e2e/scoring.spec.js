@@ -112,7 +112,7 @@ test("guest → client → what-if → prediction → comparison → shared hist
   await page.getByRole("button", { name: "Select Client" }).click();
   await page.getByRole("button", { name: /first/ }).click();
   await page.getByRole("button", { name: "Manual Override" }).click();
-  await expect(page.getByRole("spinbutton")).toHaveCount(11);
+  await expect(page.getByRole("spinbutton")).toHaveCount(12);
   await page.getByRole("spinbutton", { name: "Loan Amount" }).fill("250");
   await page.getByRole("spinbutton", { name: "Age (years)" }).fill("41");
   await page.getByRole("combobox", { name: "Owns a Car" }).selectOption("N");
@@ -142,7 +142,7 @@ test("guest → client → what-if → prediction → comparison → shared hist
     model_a: a,
     model_b: b,
     explain: true,
-    overrides: {},
+    overrides: { AMT_CREDIT: 250, DAYS_BIRTH: -14965, FLAG_OWN_CAR: "N" },
   });
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await page.reload();

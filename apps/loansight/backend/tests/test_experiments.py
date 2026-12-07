@@ -30,3 +30,28 @@ def test_guest_scores_and_reads_shared_history(api_client, serving):
     assert history.status_code == 200
     assert history.data[0]["id"] == response.data["id"]
     assert history.data[0]["sk_id_curr"] == 100001
+
+
+def test_what_if_saves_baseline_and_experimental_threshold(api_client, serving):
+    response = api_client.post(
+        "/api/experiments/",
+        {"sk_id_curr": 100001, "overrides": {"AMT_CREDIT": 123}, "threshold": 0.3},
+        format="json",
+    )
+    assert response.status_code == 201, response.data
+    result = response.data["results"][0]
+    assert result["baseline"]["probability"] == 0.2
+    assert result["baseline"]["overrides"] == {}
+    assert result["threshold"] == 0.3
+    assert result["risk_label"] == "Low"
+    assert result["canonical_threshold"] == 0.15
+    history = api_client.get(f"/api/experiments/{response.data['id']}/")
+    assert history.data["results"][0] == result
+
+
+def test_rejects_invalid_experimental_threshold(api_client, serving):
+    response = api_client.post(
+        "/api/experiments/", {"sk_id_curr": 100001, "threshold": 1.5}, format="json"
+    )
+    assert response.status_code == 400
+    assert not Experiment.objects.exists()

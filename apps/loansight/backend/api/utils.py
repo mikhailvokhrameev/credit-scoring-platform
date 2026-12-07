@@ -39,6 +39,7 @@ def score(client, data, refs):
             "explain": data["explain"],
         }
         result = client.predict(payload)
+        baseline = client.predict({**payload, "overrides": {}}) if overrides else dict(result)
         required = {
             "model",
             "run_id",
@@ -54,10 +55,17 @@ def score(client, data, refs):
         }
         if (
             not required <= result.keys()
+            or not required <= baseline.keys()
+            or any(baseline[key] != result[key] for key in ("model", "run_id", "snapshot_id", "feature_set_id", "preprocessing_id", "threshold"))
             or result["model"] != ref
             or result["snapshot_id"] != payload["snapshot_id"]
             or any(result[key] != entry[key] for key in ("run_id", "feature_set_id", "preprocessing_id"))
         ):
             raise ServingError("Scoring service returned incompatible provenance")
+        result["baseline"] = baseline
+        result["canonical_threshold"] = result["threshold"]
+        if "threshold" in data:
+            result["threshold"] = data["threshold"]
+            result["risk_label"] = "Low" if result["probability"] < result["threshold"] else "High"
         results.append(result)
     return client_id, results

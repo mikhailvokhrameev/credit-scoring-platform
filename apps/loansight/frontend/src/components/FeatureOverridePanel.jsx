@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
+
 
 const CATEGORICAL_FIELDS = [
   { key: "FLAG_OWN_CAR", label: "Owns a Car" },
@@ -98,77 +99,51 @@ const INPUT_CLASS =
 
 export default function FeatureOverridePanel({
   features,
+  numericOverrides,
+  categoricalOverrides,
   onChange,
   moneyUnit = "условные единицы Home Credit",
 }) {
-  const [editedNumeric, setEditedNumeric] = useState({});
-  const [editedCategorical, setEditedCategorical] = useState({});
-  // Keep a ref so the delta effect always sees current features without stale closure.
-  const featuresRef = useRef(features);
-  featuresRef.current = features;
-
-  useEffect(() => {
-    if (!features) return;
-    setEditedNumeric({ ...features.numeric_features });
-    setEditedCategorical({ ...features.categorical_features });
-  }, [features]);
-
-  useEffect(() => {
-    const feat = featuresRef.current;
-    if (!feat) return;
-
-    const numericDelta = {};
-    for (const key of Object.keys(feat.numeric_features || {})) {
-      const orig = feat.numeric_features[key];
-      const edited = editedNumeric[key];
-      if (orig === null || orig === undefined) {
-        if (edited !== null && edited !== undefined) {
-          numericDelta[key] = edited;
-        }
-      } else if (
-        edited !== undefined &&
-        (edited === null || !Object.is(edited, orig))
-      ) {
-        numericDelta[key] = edited;
-      }
-    }
-
-    const categoricalDelta = {};
-    for (const key of Object.keys(feat.categorical_features || {})) {
-      const orig = feat.categorical_features[key];
-      const edited = editedCategorical[key];
-      if (orig === null || orig === undefined) {
-        if (edited !== null && edited !== undefined && edited !== "") {
-          categoricalDelta[key] = edited;
-        }
-      } else if (edited !== orig) {
-        categoricalDelta[key] = edited;
-      }
-    }
-
-    onChange(numericDelta, categoricalDelta);
-  }, [editedNumeric, editedCategorical]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [localNumeric, setLocalNumeric] = useState({});
+  const [localCategorical, setLocalCategorical] = useState({});
+  const numeric = numericOverrides ?? localNumeric;
+  const categorical = categoricalOverrides ?? localCategorical;
+  const change = (nextNumeric, nextCategorical) => {
+    if (numericOverrides === undefined) setLocalNumeric(nextNumeric);
+    if (categoricalOverrides === undefined) setLocalCategorical(nextCategorical);
+    onChange(nextNumeric, nextCategorical);
+  };
+  const editedNumeric = { ...features.numeric_features, ...numeric };
+  const editedCategorical = { ...features.categorical_features, ...categorical };
+  const setNumeric = (key, value) => {
+    const next = { ...numeric, [key]: value };
+    if (Object.is(value, features.numeric_features[key])) delete next[key];
+    change(next, categorical);
+  };
+  const setCategorical = (key, value) => {
+    const next = { ...categorical, [key]: value };
+    if (Object.is(value, features.categorical_features[key])) delete next[key];
+    change(numeric, next);
+  };
 
   const handleNumericChange = (key, rawValue, isYears) => {
     const parsed = parseFloat(rawValue);
     if (isNaN(parsed)) {
-      setEditedNumeric((prev) => ({ ...prev, [key]: null }));
+      setNumeric(key, null);
       return;
     }
     if (!Number.isFinite(parsed) || (isYears && parsed < 0)) return;
     const stored = isYears ? -(parsed * 365) : parsed;
-    setEditedNumeric((prev) => ({ ...prev, [key]: stored }));
+    setNumeric(key, stored);
   };
 
   const handleCategoricalChange = (key, value) => {
-    setEditedCategorical((prev) => ({ ...prev, [key]: value || null }));
+    setCategorical(key, value || null);
   };
 
   const handleReset = () => {
     if (!features) return;
-    setEditedNumeric({ ...features.numeric_features });
-    setEditedCategorical({ ...features.categorical_features });
-    onChange({}, {});
+    change({}, {});
   };
 
   const isNumericChanged = (key) => {

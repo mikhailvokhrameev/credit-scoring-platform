@@ -389,3 +389,49 @@ test("a valid client lookup clears a previous missing-client error", async () =>
   await screen.findByText("Manual Override");
   expect(screen.queryByText("Missing first client")).toBeNull();
 });
+
+test("draft keeps edits and threshold after scoring and changing versions", async () => {
+  render(<Dashboard />);
+  fireEvent.change(screen.getByPlaceholderText("e.g. 100042"), { target: { value: "41" } });
+  fireEvent.click(await screen.findByText("Manual Override"));
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Loan Amount" }), { target: { value: "250" } });
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Experimental threshold" }), { target: { value: "0.3" } });
+  fireEvent.click(screen.getByText("Get Assessment"));
+  await screen.findByText("Assessment Result");
+  expect(experimentsAPI.create).toHaveBeenCalledWith(expect.objectContaining({ overrides: { AMT_CREDIT: 250 }, threshold: 0.3 }));
+  fireEvent.click(screen.getByText("Close"));
+  const selector = screen.getAllByRole("combobox").find((select) => [...select.options].some((option) => option.value === modelKey(refB)));
+  fireEvent.change(selector, { target: { value: modelKey(refB) } });
+  await waitFor(() => expect(screen.getByRole("spinbutton", { name: "Loan Amount" })).toHaveValue(250));
+  expect(screen.getByRole("spinbutton", { name: "Experimental threshold" })).toHaveValue(0.3);
+});
+
+test("history opens as a new draft and keeps the original result", async () => {
+  const saved = { ...experiment, results: [{ ...result, overrides: { AMT_CREDIT: 250 }, threshold: 0.3 }] };
+  experimentsAPI.getAll.mockResolvedValue({ data: [saved] });
+  render(<Dashboard />);
+  fireEvent.click(screen.getByText("Experiments Log"));
+  fireEvent.click(await screen.findByText("credit-lgbm v17"));
+  fireEvent.click(screen.getByText("Open as new draft"));
+  expect(await screen.findByRole("spinbutton", { name: "Loan Amount" })).toHaveValue(250);
+  expect(screen.getByRole("spinbutton", { name: "Experimental threshold" })).toHaveValue(0.3);
+  expect(experimentsAPI.create).not.toHaveBeenCalled();
+});
+
+test("incompatible edits remain visible and block scoring until explicitly reset", async () => {
+  clientsAPI.getFeatures.mockImplementation(async (id, snapshot, model) => ({ data: {
+    client_id: id, model, snapshot_id: snapshot,
+    application: { FLAG_OWN_CAR: "Y" }, override_fields: ["FLAG_OWN_CAR"],
+    categorical_options: { FLAG_OWN_CAR: model.version === "17" ? ["Y", "N"] : ["Y"] },
+  } }));
+  render(<Dashboard />);
+  fireEvent.change(screen.getByPlaceholderText("e.g. 100042"), { target: { value: "41" } });
+  fireEvent.click(await screen.findByText("Manual Override"));
+  fireEvent.change(screen.getByRole("combobox", { name: "Owns a Car" }), { target: { value: "N" } });
+  const selector = screen.getAllByRole("combobox").find((select) => [...select.options].some((option) => option.value === modelKey(refB)));
+  fireEvent.change(selector, { target: { value: modelKey(refB) } });
+  expect(await screen.findByRole("alert")).toHaveTextContent("FLAG_OWN_CAR");
+  expect(screen.getByRole("button", { name: "Get Assessment" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Reset all changes" }));
+  expect(screen.getByRole("button", { name: "Get Assessment" })).toBeEnabled();
+});

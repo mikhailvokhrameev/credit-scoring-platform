@@ -264,7 +264,7 @@ def test_invalid_prediction_not_persisted(auth_client, serving, monkeypatch, bad
         response = original(self, method, path, **kwargs)
         if path == "/v1/predictions":
             count += 1
-            if not comparison or count == 2:
+            if not comparison or count == 3:
                 return httpx.Response(200, json={**response.json(), **bad})
         return response
 

@@ -69,7 +69,15 @@ class ScoreSerializer(serializers.Serializer):
     categorical_overrides = serializers.DictField(required=False, default=dict)
     amt_income = serializers.FloatField(required=False, allow_null=True)
     amt_credit = serializers.FloatField(required=False, allow_null=True)
+    threshold = serializers.FloatField(required=False, min_value=0, max_value=1)
     explain = serializers.BooleanField(default=True)
+
+    def validate_threshold(self, value):
+        import math
+
+        if not math.isfinite(value):
+            raise serializers.ValidationError("Threshold must be finite")
+        return value
 
     def to_internal_value(self, data):
         unknown = set(data) - set(self.fields)

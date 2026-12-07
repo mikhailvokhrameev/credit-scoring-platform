@@ -97,7 +97,19 @@ const ModelOptions = ({ models }) =>
     </option>
   ));
 
-const ExperimentResultModal = ({ exp, onClose }) => {
+const ScenarioResult = ({ result }) => {
+  const baseline = result.baseline;
+  return <div className="text-sm text-main my-3">
+    {baseline ? <>
+      <p>Original prediction: {(baseline.probability * 100).toFixed(1)}%</p>
+      <p>Changed prediction: {(result.probability * 100).toFixed(1)}%</p>
+      <p>Change: {((result.probability - baseline.probability) * 100).toFixed(2)} percentage points</p>
+    </> : <p>Original prediction was not saved for this historical result.</p>}
+    <p>Decision: {result.risk_label} · Threshold: {result.threshold}</p>
+  </div>;
+};
+
+const ExperimentResultModal = ({ exp, onClose, onRepeat }) => {
   const display = getExperimentDisplay(exp);
   if (!display) return null;
 
@@ -147,6 +159,7 @@ const ExperimentResultModal = ({ exp, onClose }) => {
                       <ModelTypeBadge type={model.model_type} />
                     </div>
                   )}
+                  <ScenarioResult result={exp.results[idx]} />
                   <p className="text-3xl font-bold text-main mt-3">
                     {(model.probability * 100).toFixed(1)}%
                   </p>
@@ -168,6 +181,7 @@ const ExperimentResultModal = ({ exp, onClose }) => {
             })}
           </div>
           <ScoreDiffBlock scoreDiffPp={display.score_diff_pp} />
+          <button type="button" onClick={() => onRepeat(exp)}>Open as new draft</button>
           <ModalCloseButton onClick={onClose} />
         </div>
       ) : (
@@ -190,6 +204,7 @@ const ExperimentResultModal = ({ exp, onClose }) => {
                   )
                   .join(" | ")}
               </p>
+              <ScenarioResult result={exp.results[0]} />
               <div className="mb-6">
                 <span
                   className={`px-4 py-2 rounded-full text-lg font-bold ${getRiskColor(display.risk_label)}`}
@@ -211,6 +226,7 @@ const ExperimentResultModal = ({ exp, onClose }) => {
                 </p>
               )}
               <ShapWaterfallChart shapValues={shapData} loading={false} />
+              <button type="button" onClick={() => onRepeat(exp)}>Open as new draft</button>
               <ModalCloseButton onClick={onClose} />
             </div>
           );
@@ -241,6 +257,8 @@ export default function Dashboard() {
   const [numericOverrides, setNumericOverrides] = useState({});
   const [categoricalOverrides, setCategoricalOverrides] = useState({});
   const [assessmentMode, setAssessmentMode] = useState("auto");
+  const [threshold, setThreshold] = useState("");
+  const [draftSnapshot, setDraftSnapshot] = useState(null);
   const [featuresLoading, setFeaturesLoading] = useState(false);
   const [featuresError, setFeaturesError] = useState("");
 
@@ -301,6 +319,7 @@ export default function Dashboard() {
     if (name === "sk_id_curr") {
       setClientFeatures(null);
       resetOverrides();
+      setDraftSnapshot(null);
     }
   };
 
@@ -318,6 +337,7 @@ export default function Dashboard() {
           assessmentMode === "manual"
             ? { ...numericOverrides, ...categoricalOverrides }
             : {},
+        ...(threshold !== "" ? { threshold: Number(threshold) } : {}),
         explain: true,
       };
       const response = compareMode
@@ -331,9 +351,7 @@ export default function Dashboard() {
             model: JSON.parse(selectedModelId),
           });
       setSelectedExperiment(response.data);
-      setFormData({ sk_id_curr: "" });
-      setClientFeatures(null);
-      resetOverrides();
+
     } catch (err) {
       setError(errorMessage(err, err.message || "Failed to create assessment"));
     } finally {
@@ -361,13 +379,14 @@ export default function Dashboard() {
     setClientFeatures(null);
     setFeaturesLoading(true);
     setFeaturesError("");
-    resetOverrides();
     const timer = setTimeout(async () => {
       try {
         const entry = models.find(
           (item) => modelKey(item.model) === selectedModelId,
         );
         if (!entry) throw new Error("Choose a released model version.");
+        if (draftSnapshot && entry.snapshot_id !== draftSnapshot)
+          throw new Error("The saved snapshot is unavailable for this version; select a compatible version or start a new draft.");
         const entries = [entry];
         if (compareMode) {
           const other = models.find(
@@ -428,14 +447,45 @@ export default function Dashboard() {
     selectedModelIdB,
     compareMode,
     models,
+    draftSnapshot,
   ]);
 
   const handleClientSelected = (sk_id_curr) => {
     setFormData({ sk_id_curr: String(sk_id_curr) });
     resetOverrides();
+    setDraftSnapshot(null);
     setClientFeatures(null);
     setActiveTab("new-assessment");
   };
+
+  const repeatExperiment = (exp) => {
+    const first = exp.results[0];
+    const firstKey = modelKey(first.model);
+    const secondKey = exp.results[1] ? modelKey(exp.results[1].model) : null;
+    setSelectedExperiment(null);
+    setFormData({ sk_id_curr: String(exp.sk_id_curr) });
+    setSelectedModelId(firstKey);
+    setCompareMode(Boolean(secondKey));
+    if (secondKey) setSelectedModelIdB(secondKey);
+    setDraftSnapshot(first.snapshot_id);
+    const numeric = {}, categorical = {};
+    Object.entries(first.overrides || {}).forEach(([key, value]) => {
+      (["FLAG_OWN_CAR", "FLAG_OWN_REALTY", "NAME_FAMILY_STATUS", "NAME_EDUCATION_TYPE", "NAME_INCOME_TYPE"].includes(key) ? categorical : numeric)[key] = value;
+    });
+    setNumericOverrides(numeric);
+    setCategoricalOverrides(categorical);
+    setAssessmentMode(Object.keys(first.overrides || {}).length ? "manual" : "auto");
+    setThreshold(first.threshold == null ? "" : String(first.threshold));
+    setActiveTab("new-assessment");
+    if (!models.some((entry) => modelKey(entry.model) === firstKey) ||
+        (secondKey && !models.some((entry) => modelKey(entry.model) === secondKey)))
+      setError("A saved model version is unavailable. The historical result remains readable, but this draft cannot run until a compatible version is selected.");
+    else setError("");
+  };
+  const incompatible = clientFeatures ? Object.entries({ ...numericOverrides, ...categoricalOverrides }).filter(([key, value]) =>
+    !clientFeatures.override_fields.includes(key) ||
+    (typeof value === "string" && !clientFeatures.categorical_options?.[key]?.includes(value))
+  ) : [];
 
   return (
     <div className="w-full">
@@ -551,6 +601,8 @@ export default function Dashboard() {
                         <>
                           <FeatureOverridePanel
                             features={clientFeatures}
+                            numericOverrides={numericOverrides}
+                            categoricalOverrides={categoricalOverrides}
                             onChange={(numDelta, catDelta) => {
                               setNumericOverrides(numDelta);
                               setCategoricalOverrides(catDelta);
@@ -634,6 +686,10 @@ export default function Dashboard() {
                 </div>
               )}
 
+              <label className="block text-sm font-medium mb-2">Experimental threshold (0–1)
+                <input aria-label="Experimental threshold" className="form-input" type="number" min="0" max="1" step="any" value={threshold} onChange={(e) => setThreshold(e.target.value)} placeholder="Model threshold" />
+              </label>
+              {incompatible.length > 0 && <div role="alert" className="text-error">Incompatible edits: {incompatible.map(([key]) => key).join(", ")}. Reset or change these edits before running. <button type="button" onClick={resetOverrides}>Reset all changes</button></div>}
               {catalogLoaded && models.length === 0 && <p>No release is available.</p>}
               {catalogLoaded && models.length === 1 && <p>A second model is required for comparison.</p>}
               {models.length >= 2 && !models.some((a, index) => models.slice(index + 1).some((b) => a.snapshot_id === b.snapshot_id)) && (
@@ -647,6 +703,7 @@ export default function Dashboard() {
                   loading ||
                   featuresLoading ||
                   !clientFeatures ||
+                  incompatible.length > 0 ||
                   !selectedModelId ||
                   (compareMode &&
                     (!selectedModelIdB ||
@@ -806,6 +863,7 @@ export default function Dashboard() {
         <ExperimentResultModal
           exp={selectedExperiment}
           onClose={() => setSelectedExperiment(null)}
+          onRepeat={repeatExperiment}
         />
       )}
 
