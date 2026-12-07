@@ -90,7 +90,7 @@ def test_two_approved_versions_publish_activate_and_rollback(releases, tmp_path)
         catalog = http.get('/v1/models').json()
     assert [item['model']['version'] for item in catalog['models']] == ['1', '2']
     assert [item['run_id'] for item in catalog['models']] == [item['run_id'] for item in approved]
-    assert all(item['trained_at'] for item in catalog['models'])
+    assert [item['trained_at'] for item in catalog['models']] == [item['trained_at'] for item in approved]
     rollback_release(output)
     registry.reload(output / 'active/release.json')
     assert registry.active.release_id == 'first'
