@@ -1,5 +1,4 @@
 import json
-from types import SimpleNamespace as NS
 
 import joblib
 import numpy as np
@@ -41,6 +40,7 @@ def candidate(tmp_path, name, tables, loss=10, holdout=.7):
 def validation_boundary(monkeypatch):
     # Synthetic transaction tests; real bundle round trips live in test_bundle.py.
     monkeypatch.setattr(release, 'validate_bundle', lambda p: json.loads((p / 'metadata.json').read_text()))
+    monkeypatch.setattr(release, 'prepare_serving_bundle', lambda *_: None)
 
 
 def test_default_uses_oof_not_holdout(tmp_path, tables):
@@ -48,14 +48,6 @@ def test_default_uses_oof_not_holdout(tmp_path, tables):
     b = candidate(tmp_path, 'b', tables, loss=3, holdout=.99)
     result = release.assemble_release([b, a], tmp_path / 'releases', 'first')
     assert json.loads(result.read_text())['default']['registered_name'] == 'credit_scoring_a'
-
-
-def test_rejected_model_not_in_release():
-    class Client:
-        def get_model_version_by_alias(self, name, alias):
-            return NS(version='2' if name.endswith('xgb') and alias == 'challenger' else '1', run_id=name)
-    selected = release.approved_versions(Client(), ['logreg', 'xgb'])
-    assert len(selected) == 1 and selected[0]['registered_name'] == 'credit_scoring_logreg'
 
 
 def test_release_rejects_missing_thresholds(tmp_path, tables):
@@ -100,6 +92,81 @@ def test_activate_existing_release_and_rollback(tmp_path, tables):
     (root / 'second' / 'models/0/snapshot/features.parquet').write_bytes(b'corrupt')
     with pytest.raises(ValueError):
         release.activate_release(root, 'second')
+    assert (root / 'active').resolve().name == 'first'
+
+
+def test_failed_pointer_swap_preserves_rollback(tmp_path, tables, monkeypatch):
+    root = tmp_path / 'releases'
+    for name in ('first', 'second', 'third'):
+        release.assemble_release([candidate(tmp_path, name, tables)], root, name)
+    release.activate_release(root, 'first')
+    release.activate_release(root, 'second')
+    replace = release.os.replace
+
+    def fail_active(source, target):
+        if target == root / 'active':
+            raise OSError('disk error')
+        return replace(source, target)
+
+    with monkeypatch.context() as context:
+        context.setattr(release.os, 'replace', fail_active)
+        with pytest.raises(OSError, match='disk error'):
+            release.activate_release(root, 'third')
+    release.rollback_release(root)
+    assert (root / 'active').resolve().name == 'first'
+
+
+def test_invalid_manifest_is_not_activated(tmp_path, tables):
+    root = tmp_path / 'releases'
+    release.assemble_release([candidate(tmp_path, 'a', tables)], root, 'first', activate=True)
+    path = release.assemble_release([candidate(tmp_path, 'b', tables)], root, 'second')
+    manifest = json.loads(path.read_text())
+    manifest['models'][0]['version'] = ''
+    manifest['default']['version'] = ''
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError):
+        release.activate_release(root, 'second')
+    assert (root / 'active').resolve().name == 'first'
+
+
+def test_rollback_recovers_interrupted_activation(tmp_path, tables, monkeypatch):
+    root = tmp_path / 'releases'
+    for name in ('first', 'second', 'third'):
+        release.assemble_release([candidate(tmp_path, name, tables)], root, name)
+    release.activate_release(root, 'first')
+    release.activate_release(root, 'second')
+    replace = release.os.replace
+
+    def interrupt(source, target):
+        if target == root / 'active':
+            raise SystemExit('interrupted')
+        return replace(source, target)
+
+    with monkeypatch.context() as context:
+        context.setattr(release.os, 'replace', interrupt)
+        with pytest.raises(SystemExit):
+            release.activate_release(root, 'third')
+    release.rollback_release(root)
+    assert (root / 'active').resolve().name == 'first'
+
+
+def test_committed_activation_survives_journal_cleanup_failure(tmp_path, tables, monkeypatch):
+    root = tmp_path / 'releases'
+    for name in ('first', 'second'):
+        release.assemble_release([candidate(tmp_path, name, tables)], root, name)
+    release.activate_release(root, 'first')
+    unlink = type(root).unlink
+
+    def fail_journal(path, *args, **kwargs):
+        if path == root / '.activation.json':
+            raise OSError('cleanup error')
+        return unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as context:
+        context.setattr(type(root), 'unlink', fail_journal)
+        release.activate_release(root, 'second')
+    assert (root / 'active').resolve().name == 'second'
+    release.rollback_release(root)
     assert (root / 'active').resolve().name == 'first'
 
 

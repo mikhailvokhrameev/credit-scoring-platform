@@ -4,8 +4,6 @@ import math
 from typing import Any
 
 from pydantic import (
-    BaseModel,
-    ConfigDict,
     Field,
     StrictBool,
     StrictInt,
@@ -13,17 +11,7 @@ from pydantic import (
     field_validator,
 )
 from src.features.scenarios import CATEGORY_FIELDS, NUMERIC_FIELDS
-
-
-class ClosedModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class ModelRef(ClosedModel):
-    registered_name: str = Field(
-        pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$", max_length=200
-    )
-    version: str = Field(pattern=r"^[1-9][0-9]*$", max_length=30)
+from src.models.release_manifest import ClosedModel, ModelRef
 
 
 class PredictionRequest(ClosedModel):

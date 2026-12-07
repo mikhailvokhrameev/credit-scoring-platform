@@ -468,6 +468,7 @@ source = { directory = "../../mlops" }
 dependencies = [
     { name = "catboost" },
     { name = "dvc" },
+    { name = "filelock" },
     { name = "kaggle" },
     { name = "lightgbm" },
     { name = "matplotlib" },
@@ -476,11 +477,13 @@ dependencies = [
     { name = "optuna-dashboard" },
     { name = "pandas" },
     { name = "pyarrow" },
+    { name = "pydantic" },
     { name = "pyyaml" },
     { name = "scikit-learn" },
     { name = "scipy" },
     { name = "seaborn" },
     { name = "shap" },
+    { name = "sqlalchemy" },
     { name = "tabulate" },
     { name = "xgboost" },
 ]
@@ -489,6 +492,7 @@ dependencies = [
 requires-dist = [
     { name = "catboost", specifier = ">=1.2.10" },
     { name = "dvc", specifier = ">=3.67.1" },
+    { name = "filelock", specifier = ">=3.0" },
     { name = "kaggle", specifier = ">=1.7.4.5" },
     { name = "lightgbm", specifier = ">=4.6.0" },
     { name = "matplotlib", specifier = ">=3.10.0" },
@@ -497,11 +501,13 @@ requires-dist = [
     { name = "optuna-dashboard", specifier = ">=0.20.0" },
     { name = "pandas", specifier = ">=2.3.3" },
     { name = "pyarrow", specifier = ">=23.0.1" },
+    { name = "pydantic", specifier = ">=2" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "scikit-learn", specifier = ">=1.7.2" },
     { name = "scipy", specifier = ">=1.15.3" },
     { name = "seaborn", specifier = ">=0.13.2" },
     { name = "shap", specifier = ">=0.49.1" },
+    { name = "sqlalchemy", specifier = ">=2.0" },
     { name = "tabulate", specifier = ">=0.10.0" },
     { name = "xgboost", specifier = ">=3.2.0" },
 ]

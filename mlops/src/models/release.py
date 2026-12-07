@@ -8,6 +8,7 @@ import re
 import shutil
 import tempfile
 import uuid
+from contextlib import suppress
 from pathlib import Path
 
 import joblib
@@ -17,7 +18,9 @@ from mlflow.tracking import MlflowClient
 from src.config import ROOT, load_params
 from src.features.snapshot import validate_snapshot
 from src.models.bundle import validate_bundle
-from src.models.promote import APPROVAL_TAG, _alias_version
+from src.models.promote import APPROVAL_TAG
+from src.models.release_manifest import ReleaseManifest
+from src.models.serving_bundle import prepare_serving_bundle
 
 
 def checksum(path):
@@ -27,28 +30,18 @@ def checksum(path):
 def approved_versions(client, models):
     """Resolve explicit versions with a recorded gate decision."""
     approved = []
-    for model in models:
-        if isinstance(model, (tuple, list)):
-            name, number = model
-            version = client.get_model_version(name, str(number))
-            try:
-                decision = json.loads(version.tags[APPROVAL_TAG])
-                if decision['run_id'] != version.run_id or len(decision['bundle_checksum']) != 64:
-                    raise ValueError('Invalid approval')
-            except (KeyError, TypeError, ValueError):
-                raise ValueError(f'No valid approval for {name} version {number}') from None
-            if client.get_run(version.run_id).info.status != 'FINISHED':
-                raise ValueError('Approved run must be FINISHED')
-            approved.append({'registered_name': name, 'version': str(version.version), 'run_id': version.run_id,
-                             'approved_checksum': decision['bundle_checksum']})
-            continue
-        name = f'credit_scoring_{model}'
-        champion = _alias_version(client, name, 'champion')
-        challenger = _alias_version(client, name, 'challenger')
-        if champion is not None and challenger is not None and (
-            champion.version, champion.run_id
-        ) == (challenger.version, challenger.run_id):
-            approved.append({'registered_name': name, 'version': str(champion.version), 'run_id': champion.run_id})
+    for name, number in models:
+        version = client.get_model_version(name, str(number))
+        try:
+            decision = json.loads(version.tags[APPROVAL_TAG])
+            if decision['run_id'] != version.run_id or not re.fullmatch(r'[a-f0-9]{64}', decision['bundle_checksum']):
+                raise ValueError('Invalid approval')
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f'No valid approval for {name} version {number}') from None
+        if client.get_run(version.run_id).info.status != 'FINISHED':
+            raise ValueError('Approved run must be FINISHED')
+        approved.append({'registered_name': name, 'version': str(version.version), 'run_id': version.run_id,
+                         'approved_checksum': decision['bundle_checksum']})
     return approved
 
 
@@ -69,6 +62,9 @@ def _validate(candidate):
     for name in ('final_oof_business_loss', 'final_oof_roc_auc'):
         if name not in metrics or not math.isfinite(metrics[name]):
             raise ValueError(f'Missing or nonfinite {name}')
+    prepared = prepare_serving_bundle(bundle, metadata)
+    if prepared is not None:
+        prepared[-1].cleanup()
     return metadata, manifest
 
 
@@ -82,7 +78,7 @@ def _release_path(root, release_id):
 
 
 def _validate_release(path, release_id):
-    manifest = json.loads((path / 'release.json').read_text())
+    manifest = ReleaseManifest.model_validate_json((path / 'release.json').read_text()).model_dump()
     if manifest['release_version'] != 1 or manifest['release_id'] != release_id or not manifest['models']:
         raise ValueError('Invalid release manifest')
     seen = set()
@@ -115,13 +111,32 @@ def _swap_pointer(root, pointer, target):
         temporary.symlink_to(target, target_is_directory=True)
         os.replace(temporary, root / pointer)
     finally:
-        temporary.unlink(missing_ok=True)
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
+
+
+def _recover_activation(root):
+    journal = root / '.activation.json'
+    if not journal.exists():
+        return
+    state = json.loads(journal.read_text())
+    active = root / 'active'
+    current = os.readlink(active) if active.is_symlink() else None
+    if current == state['old_active']:
+        if state['old_previous'] is None:
+            (root / 'previous').unlink(missing_ok=True)
+        else:
+            _swap_pointer(root, 'previous', state['old_previous'])
+    elif current != state['new_active']:
+        raise ValueError('Activation journal does not match active release')
+    journal.unlink()
 
 
 def activate_release(output_dir, release_id):
     root = Path(output_dir).resolve()
     root.mkdir(parents=True, exist_ok=True)
     with FileLock(str(root / '.activation.lock')):
+        _recover_activation(root)
         _activate_locked(root, release_id)
 
 
@@ -130,16 +145,36 @@ def _activate_locked(root, release_id):
     _validate_release(path, release_id)
     active = root / 'active'
     old = os.readlink(active) if active.is_symlink() else None
+    previous = root / 'previous'
+    old_previous = os.readlink(previous) if previous.is_symlink() else None
     if old == release_id:
         return
-    if old is not None:
-        _swap_pointer(root, 'previous', old)
-    _swap_pointer(root, 'active', release_id)
+    journal = root / '.activation.json'
+    temporary = root / ('.activation-' + uuid.uuid4().hex)
+    try:
+        with temporary.open('x') as file:
+            json.dump({'old_active': old, 'old_previous': old_previous, 'new_active': release_id}, file)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, journal)
+        if old is not None:
+            _swap_pointer(root, 'previous', old)
+        _swap_pointer(root, 'active', release_id)
+        # Once active changes, cleanup failure must not report a failed activation.
+        with suppress(OSError):
+            journal.unlink()
+    except Exception:
+        _recover_activation(root)
+        raise
+    finally:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
 
 
 def rollback_release(output_dir):
     root = Path(output_dir).resolve()
     with FileLock(str(root / '.activation.lock')):
+        _recover_activation(root)
         previous = root / 'previous'
         if not previous.is_symlink():
             raise ValueError('No previous release')
@@ -187,6 +222,7 @@ def assemble_release(candidates, output_dir, release_id, activate=False):
         _, _, name, version = min(ranked)
         manifest = {'release_version': 1, 'release_id': release_id,
                     'default': {'registered_name': name, 'version': version}, 'models': entries}
+        ReleaseManifest.model_validate(manifest)
         (staging / 'release.json').write_text(json.dumps(manifest, sort_keys=True, indent=2) + '\n')
         staging.rename(destination)
         if activate:
