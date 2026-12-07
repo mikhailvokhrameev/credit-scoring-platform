@@ -10,14 +10,17 @@ import yaml
 from optuna.distributions import CategoricalDistribution, FloatDistribution, IntDistribution
 
 from src.config import ROOT, load_params
-from src.data.split import make_holdout_ids
+from src.data.split import file_sha256, ids_sha256, make_holdout_ids
 from src.models.train import MODEL_REGISTRY, run_training
 
 
 def data_version(data_dir, base=False):
-    """Content identity of the prepared training inputs and their source table."""
+    """Content identity of the prepared training inputs and split provenance."""
     processed = data_dir / ('processed_base' if base else 'processed')
-    paths = [data_dir / 'cache/application_train.parquet', processed / 'train_features.parquet',
+    manifest_path = data_dir / 'processed/split_manifest.json'
+    if not manifest_path.exists():
+        raise FileNotFoundError(f'{manifest_path} is missing; run `dvc repro split` to create it')
+    paths = [manifest_path, processed / 'train_features.parquet',
              processed / 'tables.joblib']
     digest = hashlib.sha256()
     for path in paths:
@@ -29,19 +32,25 @@ def data_version(data_dir, base=False):
 
 
 def verify_split(data_dir, params, base, research):
-    raw = pd.read_parquet(data_dir / 'cache/application_train.parquet')
-    expected = set(make_holdout_ids(raw.SK_ID_CURR, raw.TARGET, params['data']['holdout_size'], params['seed']))
+    manifest = json.loads((data_dir / 'processed/split_manifest.json').read_text())
     actual = set(json.loads((data_dir / 'processed/holdout_ids.json').read_text()))
-    if expected != actual:
+    if (manifest.get('version') != 1 or manifest.get('seed') != params['seed']
+            or manifest.get('holdout_size') != params['data']['holdout_size']
+            or manifest.get('holdout_ids_sha256') != ids_sha256(actual)):
         raise ValueError('Prepared split does not match configured seed and holdout size')
     processed = data_dir / ('processed_base' if base else 'processed')
-    train = pd.read_parquet(processed / 'train_features.parquet', columns=['SK_ID_CURR', 'TARGET'])
-    source = raw.loc[~raw.SK_ID_CURR.isin(actual), ['SK_ID_CURR', 'TARGET']].sort_values(
-        'SK_ID_CURR').reset_index(drop=True)
-    train = train.sort_values('SK_ID_CURR').reset_index(drop=True)
-    if not source.equals(train):
+    train_ids = pd.read_parquet(processed / 'train_features.parquet', columns=['SK_ID_CURR']).SK_ID_CURR
+    if (train_ids.duplicated().any() or set(train_ids) & actual
+            or ids_sha256(train_ids) != manifest.get('train_ids_sha256')):
         raise ValueError('Prepared training rows do not match the source split')
     if not research:
+        source_path = data_dir / 'cache/application_train.parquet'
+        if file_sha256(source_path) != manifest.get('source_sha256'):
+            raise ValueError('Source application table does not match the split manifest')
+        raw = pd.read_parquet(source_path)
+        expected = set(make_holdout_ids(raw.SK_ID_CURR, raw.TARGET, params['data']['holdout_size'], params['seed']))
+        if expected != actual:
+            raise ValueError('Prepared split does not match configured seed and holdout size')
         holdout = pd.read_parquet(processed / 'holdout_features.parquet')
         source_holdout = raw.loc[raw.SK_ID_CURR.isin(actual)].sort_values('SK_ID_CURR').reset_index(drop=True)
         holdout = holdout.sort_values('SK_ID_CURR').reset_index(drop=True)

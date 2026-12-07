@@ -24,7 +24,7 @@ def main(argv=None):
     except Exception as error:
         raise RuntimeError(
             f'Bundle run {run_id} is not registered in the target MLflow; '
-            f'retrain with `dvc repro train@{args.model} --force`: {error}'
+            f'retrain with `dvc repro fit@{args.model} --force`: {error}'
         ) from error
     print(f'Validated MLflow registration for {args.model}: {run_id}')
 

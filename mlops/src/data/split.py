@@ -1,4 +1,5 @@
 """Stratified holdout split by SK_ID_CURR, made before any feature selection or encoder fit."""
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -13,6 +14,31 @@ from src.data.loader import DataLoader
 logger = logging.getLogger(__name__)
 
 HOLDOUT_IDS_PATH = ROOT / "data" / "processed" / "holdout_ids.json"
+SPLIT_MANIFEST_PATH = ROOT / "data" / "processed" / "split_manifest.json"
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def ids_sha256(ids) -> str:
+    payload = json.dumps(sorted(int(value) for value in ids), separators=(',', ':'))
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def write_split_manifest(train, holdout_ids, *, seed, holdout_size, source_path, output_path):
+    holdout = set(int(value) for value in holdout_ids)
+    train_ids = train.loc[~train.SK_ID_CURR.isin(holdout), 'SK_ID_CURR']
+    manifest = {
+        'version': 1, 'seed': seed, 'holdout_size': holdout_size,
+        'source_sha256': file_sha256(source_path),
+        'train_ids_sha256': ids_sha256(train_ids), 'holdout_ids_sha256': ids_sha256(holdout),
+    }
+    Path(output_path).write_text(json.dumps(manifest, indent=2))
 
 
 def make_holdout_ids(ids: pd.Series, target: pd.Series, size: float, seed: int) -> np.ndarray:
@@ -50,6 +76,10 @@ def main() -> None:
         train["SK_ID_CURR"], train["TARGET"], params["data"]["holdout_size"], params["seed"]
     )
     save_ids(holdout, HOLDOUT_IDS_PATH)
+    write_split_manifest(
+        train, holdout, seed=params['seed'], holdout_size=params['data']['holdout_size'],
+        source_path=ROOT / 'data/cache/application_train.parquet', output_path=SPLIT_MANIFEST_PATH,
+    )
     logger.info("Saved %d holdout ids to %s", len(holdout), HOLDOUT_IDS_PATH)
 
 

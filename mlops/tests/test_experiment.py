@@ -1,8 +1,10 @@
 import json
 
+import joblib
 import pytest
 from mlflow.tracking import MlflowClient
 
+from src.data.split import write_split_manifest
 from src.models.experiment import data_version, main
 from src.models.logreg_model import LogRegModel
 from src.models.tuner import OptunaHPOTuner
@@ -19,12 +21,21 @@ def prepare_version(data_dir):
     for column in ('DAYS_EMPLOYED', 'OWN_CAR_AGE', 'DAYS_LAST_PHONE_CHANGE'):
         raw[column] = 1.0
     raw.to_parquet(cache / 'application_train.parquet', index=False)
+    processed = data_dir / 'processed'
+    tables_path = processed / 'tables.joblib'
+    tables = joblib.load(tables_path)
+    joblib.dump({name: frame for name, frame in tables.items() if not name.startswith('application')}, tables_path)
+    holdout = json.loads((processed / 'holdout_ids.json').read_text())
+    write_split_manifest(raw, holdout, seed=0, holdout_size=0.2,
+                         source_path=cache / 'application_train.parquet',
+                         output_path=processed / 'split_manifest.json')
     return data_version(data_dir)
 
 
 def test_research_runs_are_independent_and_do_not_need_holdout(synthetic_data_dir, tmp_path):
     version = prepare_version(synthetic_data_dir)
     processed = synthetic_data_dir / 'processed'
+    (synthetic_data_dir / 'cache/application_train.parquet').unlink()
     (processed / 'holdout_features.parquet').unlink()
     (processed / 'test_features.parquet').unlink()
     config = tmp_path / 'experiment.yaml'

@@ -19,6 +19,7 @@ stages:
       - data.holdout_size
     outs:
       - data/processed/holdout_ids.json
+      - data/processed/split_manifest.json
 
   # data/processed also holds holdout_ids.json (written by `split`), so outs are listed per file.
   features:
@@ -52,7 +53,7 @@ stages:
     outs:
       - data/processed_base
 
-  train:
+  fit:
     foreach:
       - logreg
       - lgbm
@@ -94,7 +95,8 @@ stages:
         - artifacts/${item}_model/metrics.json:
             cache: false
 
-  verify_registration:
+  # The public train target is always executed, even when fit is restored from cache.
+  train:
     foreach:
       - logreg
       - lgbm
