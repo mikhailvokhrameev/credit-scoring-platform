@@ -55,8 +55,9 @@ test('repeat and restore what-if across exact model versions', async ({ page }) 
   await expect(page.getByText('Original prediction:', { exact: false })).toHaveCount(2);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Experiments Log' }).click();
-  await page.getByText(`credit_scoring_logreg v${saved.results[0].model.version}`).first().click();
+  await page.locator('div.cursor-pointer').filter({ hasText: 'SINGLE' }).filter({ hasText: `credit_scoring_logreg v${saved.results[0].model.version}` }).first().click();
   await page.getByRole('button', { name: 'Open as new draft' }).click();
+  await expect(modelSelect).toHaveValue(JSON.stringify(saved.results[0].model));
   await expect(amount).toHaveValue(String(changed));
   await expect(page.getByRole('spinbutton', { name: 'Experimental threshold' })).toHaveValue('0.37');
 });
