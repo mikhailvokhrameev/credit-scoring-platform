@@ -1,10 +1,12 @@
 import json
 
 import joblib
+import pandas as pd
 import pytest
 from mlflow.tracking import MlflowClient
 
-from src.data.split import write_split_manifest
+from src.data.split import training_targets_sha256, write_split_manifest
+from src.features.pipeline import training_side_tables
 from src.models.experiment import data_version, main
 from src.models.logreg_model import LogRegModel
 from src.models.tuner import OptunaHPOTuner
@@ -12,7 +14,7 @@ from src.models.verify_registration import main as verify_registration
 from tests.conftest import synthetic_df
 
 
-def prepare_version(data_dir):
+def prepare_version(data_dir, research=True):
     cache = data_dir / 'cache'
     cache.mkdir(exist_ok=True)
     raw = synthetic_df()
@@ -24,20 +26,29 @@ def prepare_version(data_dir):
     processed = data_dir / 'processed'
     tables_path = processed / 'tables.joblib'
     tables = joblib.load(tables_path)
-    joblib.dump({name: frame for name, frame in tables.items() if not name.startswith('application')}, tables_path)
+    tables = {name: frame for name, frame in tables.items() if not name.startswith('application')}
+    joblib.dump(tables, tables_path)
+    train_ids = pd.read_parquet(processed / 'train_features.parquet', columns=['SK_ID_CURR']).SK_ID_CURR
+    joblib.dump(training_side_tables(tables, train_ids), processed / 'tables_train.joblib')
     holdout = json.loads((processed / 'holdout_ids.json').read_text())
     write_split_manifest(raw, holdout, seed=0, holdout_size=0.2,
                          source_path=cache / 'application_train.parquet',
                          output_path=processed / 'split_manifest.json')
-    return data_version(data_dir)
+    return data_version(data_dir, research=research)
 
 
 def test_research_runs_are_independent_and_do_not_need_holdout(synthetic_data_dir, tmp_path):
     version = prepare_version(synthetic_data_dir)
     processed = synthetic_data_dir / 'processed'
+    holdout_ids = set(json.loads((processed / 'holdout_ids.json').read_text()))
+    train_tables = joblib.load(processed / 'tables_train.joblib')
+    assert all(not (set(table.SK_ID_CURR) & holdout_ids)
+               for table in train_tables.values() if 'SK_ID_CURR' in table)
+    assert set(train_tables['bureau_balance'].SK_ID_BUREAU) <= set(train_tables['bureau'].SK_ID_BUREAU)
     (synthetic_data_dir / 'cache/application_train.parquet').unlink()
     (processed / 'holdout_features.parquet').unlink()
     (processed / 'test_features.parquet').unlink()
+    (processed / 'tables.joblib').unlink()
     config = tmp_path / 'experiment.yaml'
     config.write_text(f'''name: baseline
 model: logreg
@@ -130,8 +141,35 @@ fixed_params: {{C: 1.0}}
         main([str(config), '--data-dir', str(synthetic_data_dir)])
 
 
+def test_rejects_training_labels_changed_before_versioning(synthetic_data_dir, tmp_path):
+    prepare_version(synthetic_data_dir)
+    path = synthetic_data_dir / 'processed/train_features.parquet'
+    train = pd.read_parquet(path)
+    train.loc[0, 'TARGET'] = 1 - train.loc[0, 'TARGET']
+    train.to_parquet(path, index=False)
+    version = data_version(synthetic_data_dir)
+    config = tmp_path / 'experiment.yaml'
+    config.write_text(f'''name: baseline
+model: logreg
+mode: research
+data_version: {version}
+params:
+  seed: 0
+  data: {{holdout_size: 0.2}}
+  hpo: {{trials: 0}}
+fixed_params: {{C: 1.0}}
+''')
+    with pytest.raises(ValueError, match='training rows do not match'):
+        main([str(config), '--data-dir', str(synthetic_data_dir)])
+
+
+def test_fractional_training_targets_are_rejected():
+    with pytest.raises(ValueError, match='binary'):
+        training_targets_sha256(pd.DataFrame({'SK_ID_CURR': [1], 'TARGET': [0.5]}))
+
+
 def test_candidate_rejects_changed_monitoring_data(synthetic_data_dir, tmp_path):
-    version = prepare_version(synthetic_data_dir)
+    version = prepare_version(synthetic_data_dir, research=False)
     config = tmp_path / 'candidate.yaml'
     config.write_text(f'''name: candidate
 model: logreg
@@ -150,7 +188,7 @@ threshold: 0.23
 
 
 def test_candidate_records_fixed_threshold(synthetic_data_dir, tmp_path, monkeypatch):
-    version = prepare_version(synthetic_data_dir)
+    version = prepare_version(synthetic_data_dir, research=False)
     config = tmp_path / 'candidate.yaml'
     config.write_text(f'''name: candidate
 model: logreg

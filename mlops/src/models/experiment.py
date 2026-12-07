@@ -10,18 +10,18 @@ import yaml
 from optuna.distributions import CategoricalDistribution, FloatDistribution, IntDistribution
 
 from src.config import ROOT, load_params
-from src.data.split import file_sha256, ids_sha256, make_holdout_ids
+from src.data.split import file_sha256, ids_sha256, make_holdout_ids, training_targets_sha256
 from src.models.train import MODEL_REGISTRY, run_training
 
 
-def data_version(data_dir, base=False):
+def data_version(data_dir, base=False, research=True):
     """Content identity of the prepared training inputs and split provenance."""
     processed = data_dir / ('processed_base' if base else 'processed')
     manifest_path = data_dir / 'processed/split_manifest.json'
     if not manifest_path.exists():
         raise FileNotFoundError(f'{manifest_path} is missing; run `dvc repro split` to create it')
     paths = [manifest_path, processed / 'train_features.parquet',
-             processed / 'tables.joblib']
+             processed / ('tables_train.joblib' if research else 'tables.joblib')]
     digest = hashlib.sha256()
     for path in paths:
         digest.update(path.name.encode())
@@ -34,14 +34,18 @@ def data_version(data_dir, base=False):
 def verify_split(data_dir, params, base, research):
     manifest = json.loads((data_dir / 'processed/split_manifest.json').read_text())
     actual = set(json.loads((data_dir / 'processed/holdout_ids.json').read_text()))
-    if (manifest.get('version') != 1 or manifest.get('seed') != params['seed']
+    if manifest.get('version') != 2:
+        raise ValueError('Unsupported split manifest; run `dvc repro split features` to regenerate it')
+    if (manifest.get('seed') != params['seed']
             or manifest.get('holdout_size') != params['data']['holdout_size']
             or manifest.get('holdout_ids_sha256') != ids_sha256(actual)):
         raise ValueError('Prepared split does not match configured seed and holdout size')
     processed = data_dir / ('processed_base' if base else 'processed')
-    train_ids = pd.read_parquet(processed / 'train_features.parquet', columns=['SK_ID_CURR']).SK_ID_CURR
+    train = pd.read_parquet(processed / 'train_features.parquet', columns=['SK_ID_CURR', 'TARGET'])
+    train_ids = train.SK_ID_CURR
     if (train_ids.duplicated().any() or set(train_ids) & actual
-            or ids_sha256(train_ids) != manifest.get('train_ids_sha256')):
+            or ids_sha256(train_ids) != manifest.get('train_ids_sha256')
+            or training_targets_sha256(train) != manifest.get('train_targets_sha256')):
         raise ValueError('Prepared training rows do not match the source split')
     if not research:
         source_path = data_dir / 'cache/application_train.parquet'
@@ -155,7 +159,7 @@ def main(argv=None):
         raise ValueError('A fixed threshold is only accepted for a candidate')
     data_dir = (args.data_dir or Path(config.get('data_dir', ROOT / 'data'))).resolve()
     artifact_dir = (args.artifact_dir or Path(config.get('artifact_dir', ROOT / 'artifacts'))).resolve()
-    actual_version = data_version(data_dir, feature_mode == 'base')
+    actual_version = data_version(data_dir, feature_mode == 'base', research=config['mode'] == 'research')
     if config['data_version'] != actual_version:
         raise ValueError(f'Prepared data does not match data_version; actual version is {actual_version}')
     verify_split(data_dir, params, feature_mode == 'base', config['mode'] == 'research')

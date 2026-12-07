@@ -38,6 +38,7 @@ stages:
       - data/processed/holdout_features.parquet
       - data/processed/test_features.parquet
       - data/processed/tables.joblib
+      - data/processed/tables_train.joblib
 
   features_base:
     cmd: python -m src.features.pipeline_base

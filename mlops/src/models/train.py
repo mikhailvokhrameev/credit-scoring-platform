@@ -268,7 +268,7 @@ def _run_training(
         holdout_df = None
     else:
         train_df, holdout_df, _ = _load_split(data_dir, base)
-    tables = joblib.load(processed / 'tables.joblib')
+    tables = joblib.load(processed / ('tables_train.joblib' if research else 'tables.joblib'))
     test_df = None if research else pd.read_parquet(processed / 'test_features.parquet')
     if not research:
         missing = set(train_df.columns) - {'TARGET'} - set(test_df.columns)

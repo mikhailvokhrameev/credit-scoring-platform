@@ -131,7 +131,7 @@ Use `--device cpu` where required. Default `make train-all` is the four CPU DVC
 stages. Do not run it after direct GPU commands: DVC does not know those commands
 produced the outputs and may retrain/re-evaluate. After successful direct runs,
 record them without running training again using
-`uv run --locked dvc commit fit@logreg fit@lgbm fit@xgb fit@catboost`.
+`uv run --locked dvc commit --force fit@logreg fit@lgbm fit@xgb fit@catboost`.
 The run logs preserve actual device parameters; DVC's declared command remains
 the reproducible CPU default, so document the direct GPU invocation in the run
 record. Commit the resulting DVC lock metadata and genuine metrics only after

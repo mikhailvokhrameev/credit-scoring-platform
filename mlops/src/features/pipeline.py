@@ -54,6 +54,25 @@ def select_features_ridge(X: pd.DataFrame, y: pd.Series, top_n: int) -> tuple[li
     return selected_cols, feature_importance
 
 
+def training_side_tables(tables, train_ids):
+    """Keep only training clients' side records, including their bureau balance rows."""
+    result = {}
+    for name, frame in tables.items():
+        if name == 'bureau_balance':
+            continue
+        if 'SK_ID_CURR' not in frame.columns:
+            raise ValueError(f'Cannot isolate training clients in {name}')
+        result[name] = frame.loc[frame.SK_ID_CURR.isin(train_ids)].copy()
+    if 'bureau_balance' in tables:
+        if 'bureau' not in result:
+            raise ValueError('bureau_balance requires bureau records')
+        bureau_ids = result['bureau'].SK_ID_BUREAU
+        result['bureau_balance'] = tables['bureau_balance'].loc[
+            tables['bureau_balance'].SK_ID_BUREAU.isin(bureau_ids)
+        ].copy()
+    return result
+
+
 class FeatureEngineeringPipeline:
     """Write raw application partitions and tables, without fitted feature state."""
 
@@ -97,6 +116,8 @@ class FeatureEngineeringPipeline:
         if getattr(self, 'base', False):
             tables = {}
         joblib.dump(tables, self.output_dir / 'tables.joblib')
+        joblib.dump(training_side_tables(tables, partitions['train'].SK_ID_CURR),
+                    self.output_dir / 'tables_train.joblib')
         return partitions['train'], partitions['holdout'], partitions['test']
 
 if __name__ == "__main__":

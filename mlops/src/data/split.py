@@ -30,13 +30,21 @@ def ids_sha256(ids) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
+def training_targets_sha256(frame) -> str:
+    if not frame['TARGET'].isin([0, 1]).all():
+        raise ValueError('Training targets must be binary')
+    rows = sorted((int(row.SK_ID_CURR), int(row.TARGET)) for row in frame.itertuples(index=False))
+    return hashlib.sha256(json.dumps(rows, separators=(',', ':')).encode()).hexdigest()
+
+
 def write_split_manifest(train, holdout_ids, *, seed, holdout_size, source_path, output_path):
     holdout = set(int(value) for value in holdout_ids)
     train_ids = train.loc[~train.SK_ID_CURR.isin(holdout), 'SK_ID_CURR']
     manifest = {
-        'version': 1, 'seed': seed, 'holdout_size': holdout_size,
+        'version': 2, 'seed': seed, 'holdout_size': holdout_size,
         'source_sha256': file_sha256(source_path),
         'train_ids_sha256': ids_sha256(train_ids), 'holdout_ids_sha256': ids_sha256(holdout),
+        'train_targets_sha256': training_targets_sha256(train.loc[~train.SK_ID_CURR.isin(holdout)]),
     }
     Path(output_path).write_text(json.dumps(manifest, indent=2))
 
