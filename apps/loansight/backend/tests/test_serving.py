@@ -126,6 +126,27 @@ def test_compare_exact_versions(auth_client, serving):
     assert exp.experiment_type == "compare"
 
 
+@pytest.mark.parametrize("snapshot", [None, "snap"])
+def test_compare_rejects_different_cohorts_without_history(auth_client, serving, monkeypatch, snapshot):
+    from api.serving_client import ServingClient
+
+    original = ServingClient.catalog
+
+    def catalog(self):
+        value = original(self)
+        value["models"][1]["snapshot_id"] = "other-snap"
+        return value
+
+    monkeypatch.setattr(ServingClient, "catalog", catalog)
+    payload = {"sk_id_curr": 100001, "model_a": REF, "model_b": OTHER}
+    if snapshot is not None:
+        payload["snapshot_id"] = snapshot
+    response = auth_client.post("/api/compare/", payload, format="json")
+    assert response.status_code == 400
+    assert not Experiment.objects.exists()
+    assert not any(call.url.path == "/v1/predictions" for call in serving[0])
+
+
 def test_compare_partial_failure_is_atomic(auth_client, serving):
     serving[1]["fail_second"] = True
     r = auth_client.post("/api/compare/", {"sk_id_curr": 100001, "model_a": REF, "model_b": OTHER}, format="json")

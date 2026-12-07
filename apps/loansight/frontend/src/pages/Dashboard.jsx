@@ -229,6 +229,7 @@ export default function Dashboard() {
   const [deleteTargetId, setDeleteTargetId] = useState(null);
 
   const [models, setModels] = useState([]);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState(null);
   const [compareMode, setCompareMode] = useState(false);
   const [selectedModelIdB, setSelectedModelIdB] = useState(null);
@@ -255,13 +256,22 @@ export default function Dashboard() {
       .then((res) => {
         setModels(res.data.models);
         setSelectedModelId(modelKey(res.data.default));
+        const defaultEntry = res.data.models.find(
+          (entry) => modelKey(entry.model) === modelKey(res.data.default),
+        );
         const other = res.data.models.find(
+          (entry) =>
+            modelKey(entry.model) !== modelKey(res.data.default) &&
+            entry.snapshot_id === defaultEntry?.snapshot_id,
+        );
+        const fallback = res.data.models.find(
           (entry) => modelKey(entry.model) !== modelKey(res.data.default),
         );
-        if (other) setSelectedModelIdB(modelKey(other.model));
+        if (other || fallback) setSelectedModelIdB(modelKey((other || fallback).model));
+        setCatalogLoaded(true);
       })
       .catch((err) =>
-        setError(errorMessage(err, "Failed to load model catalog.")),
+        setError(`No release is available or the model catalog could not be reached. ${errorMessage(err, "")}`),
       );
   }, []);
 
@@ -622,6 +632,12 @@ export default function Dashboard() {
                     </div>
                   )}
                 </div>
+              )}
+
+              {catalogLoaded && models.length === 0 && <p>No release is available.</p>}
+              {catalogLoaded && models.length === 1 && <p>A second model is required for comparison.</p>}
+              {models.length >= 2 && !models.some((a, index) => models.slice(index + 1).some((b) => a.snapshot_id === b.snapshot_id)) && (
+                <p>No compatible pair of models shares a snapshot.</p>
               )}
 
               <button

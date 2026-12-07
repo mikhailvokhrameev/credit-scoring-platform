@@ -162,6 +162,24 @@ test("comparison uses exact refs and a single common snapshot and overrides", as
   expect(await screen.findByText("Model Comparison")).toBeInTheDocument();
 });
 
+test("explains when a second model or a compatible pair is unavailable", async () => {
+  modelsAPI.getAll.mockResolvedValueOnce({ data: { ...catalog, models: [catalog.models[0]] } });
+  const { unmount } = render(<Dashboard />);
+  expect(await screen.findByText(/a second model is required/i)).toBeInTheDocument();
+  unmount();
+  modelsAPI.getAll.mockResolvedValueOnce({
+    data: { ...catalog, models: [catalog.models[0], { ...catalog.models[1], snapshot_id: "different" }] },
+  });
+  render(<Dashboard />);
+  expect(await screen.findByText(/no compatible pair/i)).toBeInTheDocument();
+});
+
+test("explains when no release is available", async () => {
+  modelsAPI.getAll.mockRejectedValueOnce({ response: { status: 503 } });
+  render(<Dashboard />);
+  expect(await screen.findByText(/no release is available/i)).toBeInTheDocument();
+});
+
 test("selecting another exact version loads its snapshot and submits that version", async () => {
   render(<Dashboard />);
   await screen.findByRole("option", { name: /credit-logreg v3/ });

@@ -20,16 +20,23 @@ def score(client, data, user, refs):
             if field in overrides:
                 raise ValidationError("Duplicate monetary override")
             overrides[field] = data[old]
-    results = []
+    entries = []
     for ref in refs:
         ref = ref if ref is not None else catalog["default"]
         entry = next((m for m in catalog["models"] if m["model"] == ref), None)
         if entry is None:
             raise ServingError("Selected exact model version is unavailable")
+        entries.append(entry)
+    snapshot_id = data.get("snapshot_id", entries[0]["snapshot_id"])
+    if any(entry["snapshot_id"] != snapshot_id for entry in entries):
+        raise ValidationError({"snapshot_id": "Selected models must use the same compatible snapshot."})
+    results = []
+    for entry in entries:
+        ref = entry["model"]
         payload = {
             "client_id": client_id,
             "model": ref,
-            "snapshot_id": data.get("snapshot_id", entry["snapshot_id"]),
+            "snapshot_id": snapshot_id,
             "overrides": overrides,
             "explain": data["explain"],
         }
