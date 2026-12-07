@@ -77,11 +77,18 @@ def _release_path(root, release_id):
     return path
 
 
+def _default_version(ranked, protocols):
+    if len(ranked) > 1 and (None in protocols or len(protocols) != 1):
+        raise ValueError('Models require the same recorded OOF protocol to select a default')
+    _, _, name, version = min(ranked)
+    return {'registered_name': name, 'version': version}
+
+
 def _validate_release(path, release_id):
     manifest = ReleaseManifest.model_validate_json((path / 'release.json').read_text()).model_dump()
     if manifest['release_version'] != 1 or manifest['release_id'] != release_id or not manifest['models']:
         raise ValueError('Invalid release manifest')
-    seen = set()
+    seen, ranked, protocols = set(), [], set()
     for entry in manifest['models']:
         key = (entry['registered_name'], entry['version'])
         if key in seen:
@@ -96,13 +103,18 @@ def _validate_release(path, release_id):
             if checksum(resolved / 'manifest.json') != entry[f'{kind}_checksum']:
                 raise ValueError('Artifact checksum mismatch')
             paths[kind] = resolved
-        _, snapshot = _validate({**entry, **paths})
+        metadata, snapshot = _validate({**entry, **paths})
+        metrics = metadata['metrics']
+        ranked.append((metrics['final_oof_business_loss'], -metrics['final_oof_roc_auc'], *key))
+        protocols.add(metadata['provenance'].get('tags', {}).get('oof_protocol_id'))
         cohort = ''.join(snapshot['checksums'][n] for n in ('application.parquet', 'history.parquet'))
         if entry['snapshot_id'] != hashlib.sha256(cohort.encode()).hexdigest():
             raise ValueError('Snapshot identity mismatch')
     default = manifest['default']
     if (default['registered_name'], default['version']) not in seen:
         raise ValueError('Default model absent from release')
+    if default != _default_version(ranked, protocols):
+        raise ValueError('Default model does not match OOF ranking')
 
 
 def _swap_pointer(root, pointer, target):
@@ -220,11 +232,8 @@ def assemble_release(candidates, output_dir, release_id, activate=False):
                 'snapshot': str(relative / 'snapshot'), 'snapshot_checksum': checksum(snapshot / 'manifest.json'),
                 'snapshot_id': hashlib.sha256(cohort.encode()).hexdigest(),
             })
-        if len(candidates) > 1 and (None in protocols or len(protocols) != 1):
-            raise ValueError('Models require the same recorded OOF protocol to select a default')
-        _, _, name, version = min(ranked)
         manifest = {'release_version': 1, 'release_id': release_id,
-                    'default': {'registered_name': name, 'version': version}, 'models': entries}
+                    'default': _default_version(ranked, protocols), 'models': entries}
         ReleaseManifest.model_validate(manifest)
         (staging / 'release.json').write_text(json.dumps(manifest, sort_keys=True, indent=2) + '\n')
         staging.rename(destination)

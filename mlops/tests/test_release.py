@@ -141,6 +141,20 @@ def test_invalid_manifest_is_not_activated(tmp_path, tables):
     assert (root / 'active').resolve().name == 'first'
 
 
+def test_activation_rechecks_default_ranking(tmp_path, tables):
+    root = tmp_path / 'releases'
+    first = candidate(tmp_path, 'a', tables, loss=1)
+    second = candidate(tmp_path, 'b', tables, loss=2)
+    release.assemble_release([first], root, 'first', activate=True)
+    path = release.assemble_release([first, second], root, 'second')
+    manifest = json.loads(path.read_text())
+    manifest['default'] = {'registered_name': second['registered_name'], 'version': second['version']}
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match='OOF ranking'):
+        release.activate_release(root, 'second')
+    assert (root / 'active').resolve().name == 'first'
+
+
 def test_rollback_recovers_interrupted_activation(tmp_path, tables, monkeypatch):
     root = tmp_path / 'releases'
     for name in ('first', 'second', 'third'):
