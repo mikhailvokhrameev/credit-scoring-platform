@@ -152,8 +152,11 @@ uv run --locked python -m src.models.promote --model xgb
 uv run --locked python -m src.models.promote --model catboost
 ```
 
-Do not weaken fairness/AUC gates. Release includes only exact challenger versions
-whose champion alias matches, excluding rejected current challengers. Bundles
+Do not weaken fairness/AUC gates. A passing gate records approval against the
+exact registry version, run ID and bundle checksum; later challenger changes do
+not revoke that decision. Re-run the gate for older champions to record approval.
+Release explicitly selects approved versions, including multiple versions of one
+registered model. Bundles
 come from each approved version's exact FINISHED run; compatible snapshots are
 exported from unlabeled Kaggle application_test. No holdout is scored by release.
 Default selection uses ascending `final_oof_business_loss`, descending
@@ -167,21 +170,23 @@ holdout audit. PR-AUC's exact metric suffix is `average_precision`, not `pr_auc`
 To assemble an inactive, inspectable release from `mlops`:
 
 ```sh
-uv run --locked python -m src.models.release --release-id first-review
+uv run --locked python -m src.models.release --release-id first-review \
+  --model-version credit_scoring_lgbm 1 --model-version credit_scoring_lgbm 2
 ```
 
 Inspect `artifacts/releases/first-review/release.json` from the root. It contains
 exact registry versions/run IDs and SHA-256 checksums of the bundle and snapshot
 manifests (which bind their payloads). Model versions/releases are immutable.
-When ready, from the root use a **new** ID:
+When ready, activate that same checked release from the root:
 
 ```sh
-make deploy-models RELEASE_ID=first-production
+make deploy-models RELEASE_ID=first-review
 make up
 ```
 
-This invokes the same producer with `--activate` and Compose-resolved tracking
-URI; staging must fully validate before a single atomic `active` symlink swap.
+To roll back, run `python3 scripts/host_environment.py release --rollback` from
+the root. Activation and rollback revalidate the existing files before an atomic
+`active` symlink swap, without rebuilding the release.
 Serving polls `active/release.json` and validates the complete release before
 swapping its in-memory registry. Existing requests retain their captured release;
 a failed candidate leaves the previous active release intact. An all-rejected

@@ -26,7 +26,7 @@ down:
 train-all:
 	python3 scripts/host_environment.py
 deploy-models:
-	@test -n "$(RELEASE_ID)" || (echo "Set RELEASE_ID to a new immutable release name" >&2; exit 1)
-	python3 scripts/host_environment.py release --release-id "$(RELEASE_ID)" --activate
+	@test -n "$(RELEASE_ID)" || (echo "Set RELEASE_ID to an existing checked release" >&2; exit 1)
+	python3 scripts/host_environment.py release --activate-existing "$(RELEASE_ID)"
 integration:
 	python3 scripts/infrastructure_smoke.py

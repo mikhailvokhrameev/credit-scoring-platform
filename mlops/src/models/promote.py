@@ -1,5 +1,7 @@
 """Promotion gate: move the `champion` alias to the `challenger` version if it passes the checks."""
 import argparse
+import hashlib
+import json
 import logging
 import math
 import sys
@@ -18,6 +20,7 @@ logger = logging.getLogger(__name__)
 CHAMPION_ALIAS = "champion"
 AUC_METRIC = "holdout_roc_auc"
 DI_METRIC = "holdout_fairness_min_di"
+APPROVAL_TAG = "release_approval"
 
 
 # MLflow 3.x signals a missing alias with INVALID_PARAMETER_VALUE and a missing model with
@@ -55,10 +58,6 @@ def promote(registered_name: str, params: dict, client: MlflowClient | None = No
         logger.warning(f"Not promoting: {registered_name} has no '{CHALLENGER_ALIAS}' alias")
         return False
     champion = _alias_version(client, registered_name, CHAMPION_ALIAS)
-    if champion is not None and champion.version == challenger.version:
-        logger.info(f"{registered_name} v{challenger.version} is already the {CHAMPION_ALIAS}")
-        return True
-
     auc = _finite_metric(client, challenger, AUC_METRIC, CHALLENGER_ALIAS)
     min_di = _finite_metric(client, challenger, DI_METRIC, CHALLENGER_ALIAS)
     if auc is None or min_di is None:
@@ -92,10 +91,13 @@ def promote(registered_name: str, params: dict, client: MlflowClient | None = No
             for metric in (AUC_METRIC, DI_METRIC):
                 if metadata["metrics"].get(metric) != client.get_run(challenger.run_id).data.metrics.get(metric):
                     raise ValueError(f"Bundle metric mismatch: {metric}")
+            bundle_digest = hashlib.sha256((Path(bundle) / "manifest.json").read_bytes()).hexdigest()
+            approval = json.dumps({"run_id": challenger.run_id, "bundle_checksum": bundle_digest}, sort_keys=True)
     except Exception as exc:
         logger.warning("Not promoting: invalid inference bundle: %s", exc)
         return False
 
+    client.set_model_version_tag(registered_name, challenger.version, APPROVAL_TAG, approval)
     client.set_registered_model_alias(registered_name, CHAMPION_ALIAS, challenger.version)
     logger.info(
         f"Promoted {registered_name} v{challenger.version} to '{CHAMPION_ALIAS}' (AUC={auc:.4f}, min DI={min_di:.3f})"

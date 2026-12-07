@@ -7,15 +7,17 @@ import os
 import re
 import shutil
 import tempfile
+import uuid
 from pathlib import Path
 
 import joblib
+from filelock import FileLock
 from mlflow.tracking import MlflowClient
 
 from src.config import ROOT, load_params
 from src.features.snapshot import validate_snapshot
 from src.models.bundle import validate_bundle
-from src.models.promote import _alias_version
+from src.models.promote import APPROVAL_TAG, _alias_version
 
 
 def checksum(path):
@@ -23,9 +25,23 @@ def checksum(path):
 
 
 def approved_versions(client, models):
-    """Require the exact current challenger to have passed promotion."""
+    """Resolve explicit versions with a recorded gate decision."""
     approved = []
     for model in models:
+        if isinstance(model, (tuple, list)):
+            name, number = model
+            version = client.get_model_version(name, str(number))
+            try:
+                decision = json.loads(version.tags[APPROVAL_TAG])
+                if decision['run_id'] != version.run_id or len(decision['bundle_checksum']) != 64:
+                    raise ValueError('Invalid approval')
+            except (KeyError, TypeError, ValueError):
+                raise ValueError(f'No valid approval for {name} version {number}') from None
+            if client.get_run(version.run_id).info.status != 'FINISHED':
+                raise ValueError('Approved run must be FINISHED')
+            approved.append({'registered_name': name, 'version': str(version.version), 'run_id': version.run_id,
+                             'approved_checksum': decision['bundle_checksum']})
+            continue
         name = f'credit_scoring_{model}'
         champion = _alias_version(client, name, 'champion')
         challenger = _alias_version(client, name, 'challenger')
@@ -56,6 +72,80 @@ def _validate(candidate):
     return metadata, manifest
 
 
+def _release_path(root, release_id):
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', release_id) or release_id in ('active', 'previous'):
+        raise ValueError('Invalid release ID')
+    path = root / release_id
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError('Release must be an existing directory')
+    return path
+
+
+def _validate_release(path, release_id):
+    manifest = json.loads((path / 'release.json').read_text())
+    if manifest['release_version'] != 1 or manifest['release_id'] != release_id or not manifest['models']:
+        raise ValueError('Invalid release manifest')
+    seen = set()
+    for entry in manifest['models']:
+        key = (entry['registered_name'], entry['version'])
+        if key in seen:
+            raise ValueError('Duplicate release model version')
+        seen.add(key)
+        paths = {}
+        for kind in ('bundle', 'snapshot'):
+            relative = Path(entry[kind])
+            resolved = (path / relative).resolve()
+            if relative.is_absolute() or '..' in relative.parts or not resolved.is_relative_to(path.resolve()):
+                raise ValueError('Artifact path escapes release')
+            if checksum(resolved / 'manifest.json') != entry[f'{kind}_checksum']:
+                raise ValueError('Artifact checksum mismatch')
+            paths[kind] = resolved
+        _, snapshot = _validate({**entry, **paths})
+        cohort = ''.join(snapshot['checksums'][n] for n in ('application.parquet', 'history.parquet'))
+        if entry['snapshot_id'] != hashlib.sha256(cohort.encode()).hexdigest():
+            raise ValueError('Snapshot identity mismatch')
+    default = manifest['default']
+    if (default['registered_name'], default['version']) not in seen:
+        raise ValueError('Default model absent from release')
+
+
+def _swap_pointer(root, pointer, target):
+    temporary = root / ('.' + pointer + '-' + uuid.uuid4().hex)
+    try:
+        temporary.symlink_to(target, target_is_directory=True)
+        os.replace(temporary, root / pointer)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def activate_release(output_dir, release_id):
+    root = Path(output_dir).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(root / '.activation.lock')):
+        _activate_locked(root, release_id)
+
+
+def _activate_locked(root, release_id):
+    path = _release_path(root, release_id)
+    _validate_release(path, release_id)
+    active = root / 'active'
+    old = os.readlink(active) if active.is_symlink() else None
+    if old == release_id:
+        return
+    if old is not None:
+        _swap_pointer(root, 'previous', old)
+    _swap_pointer(root, 'active', release_id)
+
+
+def rollback_release(output_dir):
+    root = Path(output_dir).resolve()
+    with FileLock(str(root / '.activation.lock')):
+        previous = root / 'previous'
+        if not previous.is_symlink():
+            raise ValueError('No previous release')
+        _activate_locked(root, os.readlink(previous))
+
+
 def assemble_release(candidates, output_dir, release_id, activate=False):
     """Validate staged copies, publish a new immutable directory, optionally swap active.
 
@@ -64,7 +154,7 @@ def assemble_release(candidates, output_dir, release_id, activate=False):
     """
     if not candidates:
         raise ValueError('No promotion-approved models; release remains inactive')
-    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', release_id) or release_id == 'active':
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', release_id) or release_id in ('active', 'previous'):
         raise ValueError('Invalid release ID')
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -72,7 +162,6 @@ def assemble_release(candidates, output_dir, release_id, activate=False):
     if destination.exists():
         raise FileExistsError(destination)
     staging = Path(tempfile.mkdtemp(prefix='.stage-', dir=output_dir))
-    pointer = output_dir / ('.active-' + staging.name)
     try:
         entries, ranked, seen = [], [], set()
         for index, source in enumerate(candidates):
@@ -101,25 +190,37 @@ def assemble_release(candidates, output_dir, release_id, activate=False):
         (staging / 'release.json').write_text(json.dumps(manifest, sort_keys=True, indent=2) + '\n')
         staging.rename(destination)
         if activate:
-            pointer.symlink_to(release_id, target_is_directory=True)
-            os.replace(pointer, output_dir / 'active')
+            activate_release(output_dir, release_id)
         return destination / 'release.json'
     finally:
         if staging.exists():
             shutil.rmtree(staging)
-        pointer.unlink(missing_ok=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--release-id', required=True)
+    parser.add_argument('--release-id')
     parser.add_argument('--activate', action='store_true')
+    parser.add_argument('--activate-existing', metavar='RELEASE_ID')
+    parser.add_argument('--rollback', action='store_true')
     parser.add_argument('--params', type=Path)
+    parser.add_argument('--model-version', nargs=2, action='append', metavar=('NAME', 'VERSION'),
+                        help='Exact approved registered name and version; repeat for each model')
     args = parser.parse_args()
     params = load_params(args.params)
     config = params['release']
+    if args.activate_existing or args.rollback:
+        if bool(args.activate_existing) == args.rollback or args.release_id or args.activate or args.model_version:
+            parser.error('Choose one activation or rollback operation')
+        if args.rollback:
+            rollback_release(ROOT / config['output_dir'])
+        else:
+            activate_release(ROOT / config['output_dir'], args.activate_existing)
+        return
+    if not args.release_id or not args.model_version:
+        parser.error('Assembly requires --release-id and at least one --model-version')
     client = MlflowClient(tracking_uri=params['mlflow']['tracking_uri'])
-    versions = approved_versions(client, config['models'])
+    versions = approved_versions(client, args.model_version)
     if not versions:
         raise ValueError('No promotion-approved current challengers')
     from src.data.loader import DataLoader
@@ -135,6 +236,8 @@ def main():
             if run.info.status != 'FINISHED':
                 raise ValueError('Approved run must be FINISHED')
             bundle = Path(client.download_artifacts(version['run_id'], 'bundle', str(directory)))
+            if checksum(bundle / 'manifest.json') != version['approved_checksum']:
+                raise ValueError('Bundle differs from approved version')
             snapshot = export_demo_snapshot(bundle, tables, directory / 'snapshot', demo_config=demo)
             candidates.append({**version, 'bundle': bundle, 'snapshot': snapshot})
         path = assemble_release(candidates, ROOT / config['output_dir'], args.release_id, args.activate)

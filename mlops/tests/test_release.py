@@ -88,6 +88,21 @@ def test_release_is_atomic(tmp_path, tables):
     assert not list(root.glob('.stage-*'))
 
 
+def test_activate_existing_release_and_rollback(tmp_path, tables):
+    root = tmp_path / 'releases'
+    release.assemble_release([candidate(tmp_path, 'a', tables)], root, 'first')
+    release.assemble_release([candidate(tmp_path, 'b', tables)], root, 'second')
+    release.activate_release(root, 'first')
+    release.activate_release(root, 'second')
+    assert (root / 'active').resolve().name == 'second'
+    release.rollback_release(root)
+    assert (root / 'active').resolve().name == 'first'
+    (root / 'second' / 'models/0/snapshot/features.parquet').write_bytes(b'corrupt')
+    with pytest.raises(ValueError):
+        release.activate_release(root, 'second')
+    assert (root / 'active').resolve().name == 'first'
+
+
 def test_no_approved_models_does_not_activate(tmp_path):
     with pytest.raises(ValueError):
         release.assemble_release([], tmp_path / 'releases', 'empty', activate=True)

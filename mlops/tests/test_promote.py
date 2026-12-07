@@ -89,6 +89,21 @@ def test_first_challenger_becomes_champion(client, params):
     assert _champion(client) == v
 
 
+def test_approval_is_bound_to_each_version_after_challenger_changes(client, params):
+    from src.models.release import approved_versions
+
+    first = _register(client, auc=0.75, min_di=0.9, alias="challenger")
+    assert promote(NAME, params, client)
+    second = _register(client, auc=0.76, min_di=0.9, alias="challenger")
+    assert promote(NAME, params, client)
+    rejected = _register(client, auc=0.5, min_di=0.9, alias="challenger")
+    assert not promote(NAME, params, client)
+    selected = approved_versions(client, [(NAME, first), (NAME, second)])
+    assert [(item['registered_name'], item['version']) for item in selected] == [(NAME, first), (NAME, second)]
+    with pytest.raises(ValueError, match='No valid approval'):
+        approved_versions(client, [(NAME, rejected)])
+
+
 def test_worse_challenger_rejected(client, params, caplog):
     champion = _register(client, auc=0.78, min_di=0.9, alias="champion")
     _register(client, auc=0.77, min_di=0.9, alias="challenger")

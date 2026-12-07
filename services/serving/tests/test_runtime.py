@@ -135,6 +135,24 @@ def test_catalog_clients_errors_and_null(registry):
         )
 
 
+def test_catalog_lists_two_versions_with_exact_run_and_training_date(releases):
+    root, _, original, *_ = releases
+    manifest = copy.deepcopy(original)
+    first, second = manifest['models'][:2]
+    second['registered_name'] = first['registered_name']
+    second['version'] = '2'
+    manifest['models'] = [first, second]
+    path = root / 'two-versions.json'
+    path.write_text(json.dumps(manifest))
+    registry = Registry()
+    registry.reload(path)
+    with TestClient(create_app(registry)) as client:
+        models = client.get('/v1/models').json()['models']
+    assert [item['model']['version'] for item in models] == ['1', '2']
+    assert [item['run_id'] for item in models] == [first['run_id'], second['run_id']]
+    assert all(item['trained_at'] for item in models)
+
+
 @pytest.mark.parametrize(
     "mutation", ["checksum", "identity", "schema", "uri", "duplicate", "default"]
 )

@@ -60,8 +60,8 @@ docker compose --profile training run --rm training python -m src.models.train -
 
 The profile mounts only the new copy's data/artifacts and starts MLflow, not Django.
 Do not run a full training cycle as an infrastructure smoke.
-`make deploy-models RELEASE_ID=<new-id>` assembles approved model versions and
-atomically activates a validated release. The first real cycle remains pending;
+`make deploy-models RELEASE_ID=<existing-id>` atomically activates an already
+assembled and validated release. The first real cycle remains pending;
 follow [the GPU handoff](training/gpu-handoff.md), including the missing retained
 holdout stop condition, before training or deployment.
 The serving mount is `artifacts/releases` (read-only); it expects
