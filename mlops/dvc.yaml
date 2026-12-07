@@ -74,6 +74,7 @@ stages:
         - src/evaluation
         - src/monitoring
         - src/config.py
+        - src/storage.py
       params:
         - seed
         - features
@@ -111,6 +112,7 @@ stages:
         - src/models/verify_registration.py
         - src/models/bundle.py
         - src/config.py
+        - src/storage.py
       params:
         - mlflow
 

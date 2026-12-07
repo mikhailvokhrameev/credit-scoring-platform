@@ -27,6 +27,7 @@ from src.models.logreg_model import LogRegModel
 from src.models.tuner import OptunaHPOTuner, make_study_name
 from src.models.xgb_model import XGBModel
 from src.monitoring.drift import drift_report, psi
+from src.storage import sqlite_initialization_lock
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 logger = logging.getLogger(__name__)
@@ -177,6 +178,13 @@ def _register_challenger(model_info, registered_name: str) -> str:
     return str(version)
 
 
+def initialize_tracking(tracking_uri: str, experiment: str) -> None:
+    """Initialize a local tracking store and select its experiment safely across processes."""
+    with sqlite_initialization_lock(tracking_uri):
+        mlflow.set_tracking_uri(tracking_uri)
+        mlflow.set_experiment(experiment)
+
+
 def run_training(
     model_name: str,
     params: dict,
@@ -324,8 +332,7 @@ def _run_training(
     if not isolated:
         xai_dir.mkdir(parents=True, exist_ok=True)
 
-    mlflow.set_tracking_uri(params["mlflow"]["tracking_uri"])
-    mlflow.set_experiment(params["mlflow"]["experiment"])
+    initialize_tracking(params["mlflow"]["tracking_uri"], params["mlflow"]["experiment"])
 
     base_params = {"device": device, ModelClass.seed_key: seed}
     compatibility = stable_hash({

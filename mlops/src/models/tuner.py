@@ -11,6 +11,7 @@ from optuna.trial import TrialState
 
 from src.config import stable_hash
 from src.models.base import BaseModel
+from src.storage import sqlite_initialization_lock
 
 logger = logging.getLogger(__name__)
 
@@ -47,22 +48,25 @@ class OptunaHPOTuner:
         self.base_params = base_params
         self.search_space = search_space
         self.seed = seed
-        if resume:
-            self.study = optuna.load_study(
-                study_name=self.study_name, storage=self.storage, sampler=TPESampler(seed=seed)
+        # Optuna creates the SQLite schema on first use; serialize that short step
+        # across processes so simultaneous new runs cannot race creating tables.
+        with sqlite_initialization_lock(storage):
+            if resume:
+                self.study = optuna.load_study(
+                    study_name=self.study_name, storage=self.storage, sampler=TPESampler(seed=seed)
+                )
+                if compatibility is None or self.study.user_attrs.get("compatibility") != compatibility:
+                    raise ValueError(f"Optuna study {study_name!r} is incompatible with this training configuration")
+                return
+            self.study = optuna.create_study(
+                direction="maximize",
+                study_name=self.study_name,
+                storage=self.storage,
+                load_if_exists=False,
+                sampler=TPESampler(seed=seed),
             )
-            if compatibility is None or self.study.user_attrs.get("compatibility") != compatibility:
-                raise ValueError(f"Optuna study {study_name!r} is incompatible with this training configuration")
-            return
-        self.study = optuna.create_study(
-            direction="maximize",
-            study_name=self.study_name,
-            storage=self.storage,
-            load_if_exists=False,
-            sampler=TPESampler(seed=seed),
-        )
-        if compatibility is not None:
-            self.study.set_user_attr("compatibility", compatibility)
+            if compatibility is not None:
+                self.study.set_user_attr("compatibility", compatibility)
 
     def optimize(
         self, X: pd.DataFrame, y: pd.Series, n_trials: int, timeout: int, cv_kwargs: dict, prepared_folds=None

@@ -1,9 +1,13 @@
 import copy
+import subprocess
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import mlflow
 import pytest
 
-from src.config import load_params
+from src.config import ROOT, load_params
 from src.models.base import CVResult
 from src.models.lgbm_model import LGBMModel
 from src.models.logreg_model import LogRegModel
@@ -87,3 +91,44 @@ def test_configured_search_space_and_explicit_resume(tmp_path, synth, monkeypatc
     resumed.optimize(X, y, n_trials=1, timeout=30, cv_kwargs=CV_KWARGS)
     assert len(resumed.study.trials) == 3
     assert all(trial.params['C'] in [0.2, 0.4] for trial in resumed.study.trials)
+
+
+def test_parallel_studies_initialize_fresh_storage(tmp_path):
+    storage = f"sqlite:///{tmp_path / 'studies.db'}"
+    barrier = threading.Barrier(2)
+
+    def create(index):
+        barrier.wait()
+        return OptunaHPOTuner(LogRegModel, storage, f'study-{index}', 42, {}).study.study_name
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert set(pool.map(create, range(2))) == {'study-0', 'study-1'}
+
+
+def test_parallel_processes_initialize_fresh_storage(tmp_path):
+    storage = f"sqlite:///{tmp_path / 'studies.db'}"
+    code = '''import sys
+from src.models.logreg_model import LogRegModel
+from src.models.tuner import OptunaHPOTuner
+print('ready', flush=True)
+sys.stdin.readline()
+OptunaHPOTuner(LogRegModel, sys.argv[1], sys.argv[2], 42, {})
+'''
+    processes = [
+        subprocess.Popen([sys.executable, '-c', code, storage, f'study-{index}'], cwd=ROOT,
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        for index in range(2)
+    ]
+    try:
+        assert all(process.stdout.readline().strip() == 'ready' for process in processes)
+        for process in processes:
+            process.stdin.write('\n')
+            process.stdin.flush()
+        for process in processes:
+            _, stderr = process.communicate(timeout=60)
+            assert process.returncode == 0, stderr
+    finally:
+        for process in processes:
+            if process.poll() is None:
+                process.kill()
+                process.wait()

@@ -6,6 +6,7 @@ from mlflow.tracking import MlflowClient
 
 from src.config import ROOT, load_params
 from src.models.bundle import validate_bundle
+from src.storage import sqlite_initialization_lock
 
 
 def main(argv=None):
@@ -15,8 +16,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     metadata = validate_bundle(args.bundle or ROOT / 'artifacts' / f'{args.model}_model' / 'bundle')
     run_id = metadata['provenance']['run_id']
-    client = MlflowClient(tracking_uri=load_params()['mlflow']['tracking_uri'])
     try:
+        tracking_uri = load_params()['mlflow']['tracking_uri']
+        with sqlite_initialization_lock(tracking_uri):
+            client = MlflowClient(tracking_uri=tracking_uri)
         run = client.get_run(run_id)
         versions = client.search_model_versions(f"name = 'credit_scoring_{args.model}'")
         if run.info.status != 'FINISHED' or not any(version.run_id == run_id for version in versions):
