@@ -4,11 +4,12 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -25,7 +26,7 @@ from .schemas import (
     SearchResponse,
 )
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("uvicorn.error.inference")
 logger.setLevel(logging.INFO)
 
 
@@ -76,8 +77,32 @@ def create_app(registry=None, manifest_path=None, poll_seconds=None):
     )
     api.state.registry = registry
 
+    @api.middleware("http")
+    async def prediction_context(request, call_next):
+        if request.url.path != "/v1/predictions":
+            return await call_next(request)
+        request.state.inference_id = uuid.uuid4().hex
+        request.state.inference_started = time.perf_counter()
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request.state.inference_id
+        return response
+
     @api.exception_handler(RequestValidationError)
-    async def invalid_request(_request, exc):
+    async def invalid_request(request, exc):
+        if request.url.path == "/v1/predictions":
+            body = exc.body if isinstance(exc.body, dict) else {}
+            model = body.get("model") if isinstance(body.get("model"), dict) else {}
+            def safe(value, pattern):
+                return value if isinstance(value, str) and re.fullmatch(pattern, value) else None
+            logger.info(json.dumps({
+                "event": "inference", "request_id": request.state.inference_id,
+                "release_id": None,
+                "registered_name": safe(model.get("registered_name"), r"[A-Za-z0-9][A-Za-z0-9_.-]{0,199}"),
+                "model_version": safe(model.get("version"), r"[1-9][0-9]{0,29}"),
+                "snapshot_id": safe(body.get("snapshot_id"), r"[A-Za-z0-9][A-Za-z0-9_.-]{0,199}"),
+                "latency_ms": (time.perf_counter() - request.state.inference_started) * 1000,
+                "error_type": "HTTP_422",
+            }))
         # Never echo non-finite input values into JSONResponse: that would turn
         # validation failures into JSON serialization errors (500).
         detail = "; ".join(
@@ -223,10 +248,9 @@ def create_app(registry=None, manifest_path=None, poll_seconds=None):
         response_model=PredictionResponse,
         responses={code: {"model": ErrorResponse} for code in (404, 409, 503)},
     )
-    def predictions(request: PredictionRequest, response: Response):
-        request_id = uuid.uuid4().hex
-        response.headers["X-Request-ID"] = request_id
-        started = time.perf_counter()
+    def predictions(request: PredictionRequest, http_request: Request):
+        request_id = http_request.state.inference_id
+        started = http_request.state.inference_started
         release = None
         error_type = None
         try:
@@ -242,11 +266,10 @@ def create_app(registry=None, manifest_path=None, poll_seconds=None):
             return result
         except HTTPException as exc:
             error_type = f"HTTP_{exc.status_code}"
-            exc.headers = {**(exc.headers or {}), "X-Request-ID": request_id}
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - return a sanitized error and retain correlation
             error_type = type(exc).__name__
-            raise
+            return JSONResponse(status_code=500, content={"detail": "Inference failed"})
         finally:
             logger.info(json.dumps({
                 "event": "inference", "request_id": request_id,

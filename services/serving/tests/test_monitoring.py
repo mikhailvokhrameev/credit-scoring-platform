@@ -12,7 +12,7 @@ def test_prediction_logs_context_without_features(releases, caplog):
     registry.reload(releases[1])
     payload = {"client_id": 41, "model": {"registered_name": "logreg", "version": "1"},
                "snapshot_id": "common-synthetic-cohort", "overrides": {"AMT_CREDIT": 1234567}, "explain": False}
-    with caplog.at_level(logging.INFO, logger="app.main"), TestClient(create_app(registry)) as client:
+    with caplog.at_level(logging.INFO, logger="uvicorn.error.inference"), TestClient(create_app(registry)) as client:
         response = client.post("/v1/predictions", json=payload)
         failed = client.post("/v1/predictions", json={**payload, "client_id": 999})
     records = [json.loads(r.message) for r in caplog.records if r.message.startswith('{')]
@@ -40,3 +40,38 @@ def test_observations_only_include_configured_numeric_features(releases, tmp_pat
     assert record["features"] == {"AMT_CREDIT": 123}
     assert record["probability"] == response.json()["probability"]
     assert record["request_id"] == response.headers["x-request-id"]
+
+
+def test_invalid_prediction_has_correlatable_log(releases, caplog):
+    registry = Registry()
+    registry.reload(releases[1])
+    payload = {"client_id": 41, "model": {"registered_name": "logreg", "version": "1"},
+               "snapshot_id": "common-synthetic-cohort", "overrides": {"AMT_CREDIT": "secret-value"}}
+    with caplog.at_level(logging.INFO, logger="uvicorn.error.inference"), TestClient(create_app(registry)) as client:
+        response = client.post("/v1/predictions", json=payload)
+    record = next(json.loads(r.message) for r in caplog.records if r.message.startswith('{'))
+    assert response.status_code == 422
+    assert record["request_id"] == response.headers["x-request-id"]
+    assert record["model_version"] == "1" and record["error_type"] == "HTTP_422"
+    assert "secret-value" not in json.dumps(record)
+
+
+def test_unexpected_error_is_correlated_and_sanitized(releases, caplog, monkeypatch):
+    from app.predictor import Predictor
+
+    registry = Registry()
+    registry.reload(releases[1])
+
+    def fail(self, request):
+        raise RuntimeError("secret-value")
+
+    monkeypatch.setattr(Predictor, "predict", fail)
+    payload = {"client_id": 41, "model": {"registered_name": "logreg", "version": "1"},
+               "snapshot_id": "common-synthetic-cohort", "overrides": {}}
+    with caplog.at_level(logging.INFO, logger="uvicorn.error.inference"), TestClient(create_app(registry)) as client:
+        response = client.post("/v1/predictions", json=payload)
+    record = next(json.loads(r.message) for r in caplog.records if r.message.startswith('{'))
+    assert response.status_code == 500
+    assert record["request_id"] == response.headers["x-request-id"]
+    assert record["error_type"] == "RuntimeError"
+    assert "secret-value" not in response.text + json.dumps(record)
