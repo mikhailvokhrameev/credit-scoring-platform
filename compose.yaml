@@ -38,7 +38,9 @@ services:
       dockerfile: services/serving/Dockerfile
     environment:
       SERVING_RELEASE_MANIFEST: /releases/active/release.json
-    volumes: ["./artifacts/releases:/releases:ro"]
+      INFERENCE_OBSERVATIONS_PATH: /monitoring/observations.jsonl
+      INFERENCE_MONITOR_FEATURES: ${INFERENCE_MONITOR_FEATURES:-}
+    volumes: ["./artifacts/releases:/releases:ro", "inference_observations:/monitoring"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')"]
       interval: 5s
@@ -92,3 +94,4 @@ volumes:
   postgres_data:
   mlflow_metadata:
   mlflow_artifacts:
+  inference_observations:

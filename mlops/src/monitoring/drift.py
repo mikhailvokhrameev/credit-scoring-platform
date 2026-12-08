@@ -26,10 +26,12 @@ def psi(expected: np.ndarray, actual: np.ndarray, n_bins: int = 10, eps: float =
     edges = np.empty(0)
     if reference.size:
         edges = np.unique(np.quantile(reference, np.linspace(0, 1, n_bins + 1)[1:-1]))
+        if edges.size == 1 and np.all(reference == edges[0]):
+            edges = np.array([np.nextafter(edges[0], -np.inf), edges[0]])
 
     def shares(x: np.ndarray) -> np.ndarray:
         nan = np.isnan(x)
-        counts = np.bincount(np.searchsorted(edges, x[~nan], side="right"), minlength=edges.size + 1)
+        counts = np.bincount(np.searchsorted(edges, x[~nan], side="left"), minlength=edges.size + 1)
         counts = np.append(counts, nan.sum())
         return np.clip(counts / max(x.size, 1), eps, None)
 

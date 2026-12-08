@@ -51,3 +51,31 @@ Refresh committed contracts from this directory:
 ```sh
 uv run python -c 'import json; from pathlib import Path; from app.main import app; from app.registry import ReleaseManifest; Path("../../contracts/serving.openapi.json").write_text(json.dumps(app.openapi(), indent=2, sort_keys=True) + "\n"); Path("../../contracts/release-manifest.schema.json").write_text(json.dumps(ReleaseManifest.model_json_schema(), indent=2, sort_keys=True) + "\n")'
 ```
+
+## Inference diagnostics
+
+Each prediction writes a JSON diagnostic event to the serving log with a generated
+`request_id` (also returned in `X-Request-ID`), release, model version, snapshot,
+latency and error type. It does not contain client IDs, feature values or exception
+messages. Compose persists successful inference observations in the
+`inference_observations` volume. By default only probabilities and identities are
+collected. To collect specific numeric scenario features, set for example
+`INFERENCE_MONITOR_FEATURES=AMT_CREDIT,EXT_SOURCE_1` in the root `.env` and
+recreate the serving container. These values are retained in the observations
+volume; choose the permitted features and retention policy for the environment.
+Only configured, supported numeric scenario fields are recorded.
+
+Compare observations before and from a timezone-aware split instant, for one exact
+model and snapshot (both periods must contain data):
+
+```sh
+docker compose exec serving python -m src.monitoring.inference_report \
+  /monitoring/observations.jsonl --model credit_scoring_logreg --version 1 \
+  --snapshot SNAPSHOT_ID --split 2026-01-01T00:00:00+00:00 \
+  --features AMT_CREDIT,EXT_SOURCE_1
+```
+
+The JSON output contains fixed probability histograms and per-feature PSI, using
+prior inference observations as the reference. It does not read training or
+holdout data or change the active release. Features must have been collected for
+all matching observations; omit `--features` for a prediction-only report.

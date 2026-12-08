@@ -1,11 +1,14 @@
 """Internal scoring API. Operators activate trusted files; HTTP has no model management."""
 
 import asyncio
+import json
 import logging
 import os
+import time
+import uuid
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -23,6 +26,7 @@ from .schemas import (
 )
 
 logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
 
 
 def clean(frame):
@@ -219,9 +223,39 @@ def create_app(registry=None, manifest_path=None, poll_seconds=None):
         response_model=PredictionResponse,
         responses={code: {"model": ErrorResponse} for code in (404, 409, 503)},
     )
-    def predictions(request: PredictionRequest):
-        # Capture precisely once before any work; activation cannot alter this request's release.
-        return Predictor(active()).predict(request)
+    def predictions(request: PredictionRequest, response: Response):
+        request_id = uuid.uuid4().hex
+        response.headers["X-Request-ID"] = request_id
+        started = time.perf_counter()
+        release = None
+        error_type = None
+        try:
+            # Capture precisely once before any work.
+            release = active()
+            result = Predictor(release).predict(request)
+            from .monitoring import record_prediction
+
+            try:
+                record_prediction(release, request, result, request_id)
+            except Exception:  # noqa: BLE001 - monitoring must not interrupt scoring
+                logger.warning("Unable to collect inference observation")
+            return result
+        except HTTPException as exc:
+            error_type = f"HTTP_{exc.status_code}"
+            exc.headers = {**(exc.headers or {}), "X-Request-ID": request_id}
+            raise
+        except Exception as exc:
+            error_type = type(exc).__name__
+            raise
+        finally:
+            logger.info(json.dumps({
+                "event": "inference", "request_id": request_id,
+                "release_id": release.release_id if release else None,
+                "registered_name": request.model.registered_name,
+                "model_version": request.model.version, "snapshot_id": request.snapshot_id,
+                "latency_ms": (time.perf_counter() - started) * 1000,
+                "error_type": error_type,
+            }))
 
     return api
 
