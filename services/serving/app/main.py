@@ -257,13 +257,14 @@ def create_app(registry=None, manifest_path=None, poll_seconds=None):
             # Capture precisely once before any work.
             release = active()
             result = Predictor(release).predict(request)
+            validated = PredictionResponse.model_validate(result)
             from .monitoring import record_prediction
 
             try:
                 record_prediction(release, request, result, request_id)
             except Exception:  # noqa: BLE001 - monitoring must not interrupt scoring
                 logger.warning("Unable to collect inference observation")
-            return result
+            return validated
         except HTTPException as exc:
             error_type = f"HTTP_{exc.status_code}"
             raise

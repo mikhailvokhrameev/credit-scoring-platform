@@ -75,3 +75,19 @@ def test_unexpected_error_is_correlated_and_sanitized(releases, caplog, monkeypa
     assert record["request_id"] == response.headers["x-request-id"]
     assert record["error_type"] == "RuntimeError"
     assert "secret-value" not in response.text + json.dumps(record)
+
+
+def test_invalid_prediction_response_is_correlated(releases, caplog, monkeypatch):
+    from app.predictor import Predictor
+
+    registry = Registry()
+    registry.reload(releases[1])
+    monkeypatch.setattr(Predictor, "predict", lambda self, request: {"probability": 0.5})
+    payload = {"client_id": 41, "model": {"registered_name": "logreg", "version": "1"},
+               "snapshot_id": "common-synthetic-cohort", "overrides": {}}
+    with caplog.at_level(logging.INFO, logger="uvicorn.error.inference"), TestClient(create_app(registry)) as client:
+        response = client.post("/v1/predictions", json=payload)
+    record = next(json.loads(r.message) for r in caplog.records if r.message.startswith('{'))
+    assert response.status_code == 500
+    assert record["request_id"] == response.headers["x-request-id"]
+    assert record["error_type"] == "ValidationError"
