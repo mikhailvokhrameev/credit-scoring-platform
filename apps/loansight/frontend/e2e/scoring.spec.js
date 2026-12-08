@@ -57,7 +57,7 @@ test("guest → client → what-if → prediction → comparison → shared hist
   });
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
-    let body = {};
+    let body;
     let status = 200;
     if (path.endsWith("/models/")) body = catalog;
     else if (path.includes("/clients/features/"))

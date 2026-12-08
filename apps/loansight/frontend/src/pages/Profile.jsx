@@ -28,7 +28,7 @@ export default function Profile() {
     try {
       await authAPI.updateProfile({ first_name: firstName, last_name: lastName });
       setSuccess('Profile updated successfully');
-    } catch (err) {
+    } catch {
       setError('Failed to update profile');
     } finally { setSaving(false); }
   };

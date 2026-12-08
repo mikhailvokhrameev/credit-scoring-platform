@@ -28,7 +28,7 @@ export default function Login() {
       const userRes = await authAPI.getCurrentUser();
       login(userRes.data);
       navigate('/dashboard');
-    } catch (err) {
+    } catch {
       setError('Login failed. Please check your credentials.');
     } finally { setLoading(false); }
   };

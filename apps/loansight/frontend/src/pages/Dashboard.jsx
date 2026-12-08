@@ -364,7 +364,7 @@ export default function Dashboard() {
       await experimentsAPI.delete(deleteTargetId);
       setExperiments(experiments.filter((exp) => exp.id !== deleteTargetId));
       setShowDeleteModal(false);
-    } catch (err) {
+    } catch {
       setError("Failed to delete experiment");
     }
   };
