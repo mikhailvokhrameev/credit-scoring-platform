@@ -256,12 +256,13 @@ def create_app(registry=None, manifest_path=None, poll_seconds=None):
         try:
             # Capture precisely once before any work.
             release = active()
-            result = Predictor(release).predict(request)
+            predictor = Predictor(release)
+            result = predictor.predict(request)
             validated = PredictionResponse.model_validate(result)
             from .monitoring import record_prediction
 
             try:
-                record_prediction(release, request, result, request_id)
+                record_prediction(release.release_id, predictor.scenario, result, request_id)
             except Exception:  # noqa: BLE001 - monitoring must not interrupt scoring
                 logger.warning("Unable to collect inference observation")
             return validated

@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from fastapi import HTTPException
 from scipy.special import expit
-from src.features.scenarios import build_scenario_features
+from src.features import scenarios
 
 
 class Predictor:
@@ -29,9 +29,8 @@ class Predictor:
             raise HTTPException(404, "Client does not exist in snapshot")
         bundle = view.bundle
         try:
-            features = build_scenario_features(
-                application, request.overrides, bundle.builder, view.history.copy()
-            )
+            self.scenario = scenarios.apply_overrides(application, request.overrides, bundle.builder)
+            features = bundle.builder.transform_application(self.scenario, view.history.copy())
             names = [column["name"] for column in bundle.schema]
             features = features[names].copy()
             for column in bundle.schema:

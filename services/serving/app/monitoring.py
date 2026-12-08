@@ -8,20 +8,19 @@ from datetime import datetime, timezone
 
 from src.features.scenarios import NUMERIC_FIELDS
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("uvicorn.error.inference")
 
 
-def record_prediction(release, request, result, request_id):
+def record_prediction(release_id, scenario, result, request_id):
     path = os.getenv("INFERENCE_OBSERVATIONS_PATH")
     if not path:
         return
     allowed = set(filter(None, os.getenv("INFERENCE_MONITOR_FEATURES", "").split(",")))
     allowed &= NUMERIC_FIELDS
-    view = release.models[(request.model.registered_name, request.model.version)]
-    row = view.application.loc[view.application.SK_ID_CURR == request.client_id].iloc[0]
+    row = scenario.iloc[0]
     features = {}
     for name in sorted(allowed & set(row.index)):
-        value = request.overrides.get(name, row[name])
+        value = row[name]
         if value is None:
             features[name] = None
         else:
@@ -31,7 +30,7 @@ def record_prediction(release, request, result, request_id):
             except (TypeError, ValueError):
                 continue
     observation = {"timestamp": datetime.now(timezone.utc).isoformat(), "request_id": request_id,
-                   "release_id": release.release_id, "model": result["model"],
+                   "release_id": release_id, "model": result["model"],
                    "snapshot_id": result["snapshot_id"], "probability": result["probability"], "features": features}
     try:
         data = (json.dumps(observation, allow_nan=False) + "\n").encode()

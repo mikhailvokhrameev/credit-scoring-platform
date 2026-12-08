@@ -91,3 +91,27 @@ def test_invalid_prediction_response_is_correlated(releases, caplog, monkeypatch
     assert response.status_code == 500
     assert record["request_id"] == response.headers["x-request-id"]
     assert record["error_type"] == "ValidationError"
+
+
+def test_observation_uses_the_scenario_scored_by_model(releases, tmp_path, monkeypatch):
+    from src.features import scenarios
+
+    original = scenarios.apply_overrides
+
+    def adjusted(application, overrides, builder):
+        scenario = original(application, overrides, builder)
+        scenario["AMT_CREDIT"] = 777.0
+        return scenario
+
+    path = tmp_path / "observations.jsonl"
+    monkeypatch.setenv("INFERENCE_OBSERVATIONS_PATH", str(path))
+    monkeypatch.setenv("INFERENCE_MONITOR_FEATURES", "AMT_CREDIT")
+    registry = Registry()
+    registry.reload(releases[1])
+    monkeypatch.setattr(scenarios, "apply_overrides", adjusted)
+    payload = {"client_id": 41, "model": {"registered_name": "logreg", "version": "1"},
+               "snapshot_id": "common-synthetic-cohort", "overrides": {"AMT_CREDIT": 123}, "explain": False}
+    with TestClient(create_app(registry)) as client:
+        response = client.post("/v1/predictions", json=payload)
+    assert response.status_code == 200
+    assert json.loads(path.read_text())["features"]["AMT_CREDIT"] == 777.0
