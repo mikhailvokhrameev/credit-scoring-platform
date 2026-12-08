@@ -54,8 +54,33 @@ test('repeat and restore what-if across exact model versions', async ({ page }) 
   expect(compared.results.map(result => result.experimental_threshold)).toEqual([0.37, 0.37]);
   await expect(page.getByText('Original prediction:', { exact: false })).toHaveCount(2);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await amount.fill(String(changed + 1000));
+  await page.getByRole('spinbutton', { name: 'Experimental threshold' }).fill('0.42');
+  const repeatResponse = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/compare/'));
+  await page.getByRole('button', { name: 'Compare Models' }).click();
+  const repeat = await repeatResponse;
+  expect(repeat.ok()).toBeTruthy();
+  const repeated = await repeat.json();
+  expect(repeated.results.map(result => result.model)).toEqual(compared.results.map(result => result.model));
+  expect(repeated.results.map(result => result.snapshot_id)).toEqual(compared.results.map(result => result.snapshot_id));
+  expect(repeated.results.map(result => result.overrides.AMT_CREDIT)).toEqual([changed + 1000, changed + 1000]);
+  expect(repeated.results.map(result => result.experimental_threshold)).toEqual([0.42, 0.42]);
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Experiments Log' }).click();
-  await page.locator('div.cursor-pointer').filter({ hasText: 'SINGLE' }).filter({ hasText: `credit_scoring_logreg v${saved.results[0].model.version}` }).first().click();
+  const comparisons = page.locator('div.cursor-pointer').filter({ hasText: 'COMPARE' });
+  await expect(comparisons.nth(1)).toBeVisible();
+  for (const [index, threshold, credit] of [[0, 0.42, changed + 1000], [1, 0.37, changed]]) {
+    await comparisons.nth(index).click();
+    await expect(page.locator('p.break-all').filter({ hasText: `Threshold: ${threshold}` })).toBeVisible();
+    await expect(page.getByText(`"AMT_CREDIT":${credit}`, { exact: false })).toBeVisible();
+    await expect(page.locator('p.break-all').filter({ hasText: `Snapshot: ${compared.results[0].snapshot_id}` })).toBeVisible();
+    for (const result of compared.results) {
+      await expect(page.locator('p.break-all').filter({ hasText: `Run: ${result.run_id}` })).toBeVisible();
+      await expect(page.getByText(`${result.model.registered_name} v${result.model.version}`, { exact: false }).last()).toBeVisible();
+    }
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+  }
+  await page.locator('div.cursor-pointer').filter({ hasText: 'SINGLE' }).filter({ hasText: `credit_scoring_lgbm v${saved.results[0].model.version}` }).first().click();
   await page.getByRole('button', { name: 'Open as new draft' }).click();
   await expect(modelSelect).toHaveValue(JSON.stringify(saved.results[0].model));
   await expect(amount).toHaveValue(String(changed));
@@ -66,7 +91,7 @@ test('saved results remain readable when scoring service is unavailable', async 
   test.skip(!process.env.E2E_OFFLINE_HISTORY, 'Requires serving to be stopped after scoring');
   await page.goto('/');
   await page.getByRole('button', { name: 'Experiments Log' }).click();
-  await page.getByText(/credit_scoring_logreg/).first().click();
+  await page.getByText(/credit_scoring_lgbm/).first().click();
   await expect(page.getByText('Original prediction:', { exact: false }).first()).toBeVisible();
   await expect(page.getByText('Changed prediction:', { exact: false }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Open as new draft' }).click();

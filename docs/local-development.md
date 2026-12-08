@@ -60,6 +60,28 @@ docker compose --profile training run --rm training python -m src.models.train -
 
 The profile mounts only the new copy's data/artifacts and starts MLflow, not Django.
 Do not run a full training cycle as an infrastructure smoke.
+For the synthetic end-to-end acceptance used by CI, start with a fresh Compose
+project and an empty `artifacts/releases` directory, then run:
+
+```sh
+make up
+make integration
+cd mlops
+uv sync --locked --group dev
+MLFLOW_TRACKING_URI=http://127.0.0.1:5000 uv run --locked python -m scripts.synthetic_release --two-versions --output-dir ../artifacts/releases
+cd ../apps/loansight/frontend
+npm ci
+npx playwright install --with-deps chromium
+E2E_BASE_URL=http://127.0.0.1:5173 npx playwright test e2e/what-if-real-stack.spec.js --grep "repeat and restore"
+```
+
+The command trains two fixed LightGBM configurations on synthetic data, gates
+each registered version and activates a release containing both. The browser
+test compares them twice and checks the saved settings in history. If using a
+custom MLflow or frontend port, update the two URLs above accordingly. The
+release command activates the synthetic release in the specified output directory;
+use a fresh checkout to avoid replacing an existing active release.
+
 `make deploy-models RELEASE_ID=<existing-id>` atomically activates an already
 assembled and validated release. The first real cycle remains pending;
 follow [the GPU handoff](training/gpu-handoff.md), including the missing retained

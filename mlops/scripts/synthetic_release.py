@@ -44,11 +44,11 @@ def main():
             tables[table_name] = pd.concat([frame, extra], ignore_index=True)
         joblib.dump(tables, tables_path)
         client = MlflowClient(params['mlflow']['tracking_uri'])
-        name = 'credit_scoring_logreg'
+        name = 'credit_scoring_lgbm'
         candidates = []
         for index in range(2 if args.two_versions else 1):
-            fixed = {'C': 1.0 + index * 0.01} if args.two_versions else None
-            run_training('logreg', params, data_dir=data, artifact_dir=work / f'artifacts-{index}',
+            fixed = {'n_estimators': 80, 'num_leaves': 7 + index, 'n_jobs': 1, 'verbosity': -1}
+            run_training('lgbm', params, data_dir=data, artifact_dir=work / f'artifacts-{index}',
                          trials=0, fixed_params=fixed)
             if not promote(name, params, client):
                 raise RuntimeError('Synthetic model failed the promotion gate')

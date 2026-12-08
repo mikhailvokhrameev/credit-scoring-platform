@@ -15,7 +15,7 @@ test('synthetic release serves a real assessment', async ({ page }) => {
   expect(assessment.ok()).toBeTruthy();
   const result = await assessment.json();
   expect(result.results).toHaveLength(1);
-  expect(result.results[0].model).toEqual({ registered_name: 'credit_scoring_logreg', version: process.env.E2E_MODEL_VERSION });
+  expect(result.results[0].model).toEqual({ registered_name: 'credit_scoring_lgbm', version: process.env.E2E_MODEL_VERSION });
   expect(result.results[0].run_id).toBeTruthy();
   expect(result.results[0].probability).toBeGreaterThanOrEqual(0);
   expect(result.results[0].probability).toBeLessThanOrEqual(1);
@@ -26,5 +26,5 @@ test('synthetic release serves a real assessment', async ({ page }) => {
 test('history survives backend restart without an account', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Experiments Log' }).click();
-  await expect(page.getByText(/credit_scoring_logreg/).first()).toBeVisible();
+  await expect(page.getByText(/credit_scoring_lgbm/).first()).toBeVisible();
 });
