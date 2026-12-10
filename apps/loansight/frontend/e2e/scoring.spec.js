@@ -100,6 +100,11 @@ test("guest → client → what-if → prediction → comparison → shared hist
           : [response(payload.model, payload)],
       };
       experiments.unshift(body);
+    } else if (route.request().method() === "DELETE") {
+      const id = Number(path.split("/").filter(Boolean).at(-1));
+      const index = experiments.findIndex((experiment) => experiment.id === id);
+      if (index >= 0) experiments.splice(index, 1);
+      body = {};
     } else if (path.endsWith("/experiments/")) body = experiments;
     else throw new Error("Unexpected request " + path);
     await route.fulfill({ status, json: body });
@@ -128,7 +133,16 @@ test("guest → client → what-if → prediction → comparison → shared hist
     explain: true,
     overrides: { AMT_CREDIT: 250, DAYS_BIRTH: -14965, FLAG_OWN_CAR: "N" },
   });
-  await page.getByRole("button", { name: "Close", exact: true }).click();
+  const resultDialog = page.getByRole("dialog", { name: "Assessment Result" });
+  await expect(resultDialog).toBeVisible();
+  await expect(resultDialog.getByRole("button", { name: "Open as new draft" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(resultDialog.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(resultDialog.getByRole("button", { name: "Open as new draft" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(resultDialog).toBeHidden();
+  await expect(page.getByRole("button", { name: "Get Assessment" })).toBeFocused();
   await page.getByPlaceholder("e.g. 100042").fill("41");
   await page.getByRole("button", { name: "Manual Override" }).waitFor();
   await page.getByRole("checkbox").check();
@@ -156,5 +170,19 @@ test("guest → client → what-if → prediction → comparison → shared hist
     .first()
     .boundingBox();
   expect(contributionBar.height).toBeGreaterThan(5);
+  await page.getByRole("button", { name: "Open as new draft" }).click();
+  await expect(page.getByRole("spinbutton", { name: "Client ID" })).toBeFocused();
+  await page.getByRole("button", { name: "Experiments Log" }).click();
+  const deleteButton = page.getByRole("button", { name: "delete", exact: true }).first();
+  await deleteButton.click();
+  const confirmation = page.getByRole("dialog", { name: "Are you sure?" });
+  await expect(confirmation).toHaveAccessibleDescription("This assessment history will be permanently removed.");
+  await page.keyboard.press("Escape");
+  await expect(confirmation).toBeHidden();
+  await expect(deleteButton).toBeFocused();
+  await page.keyboard.press("Enter");
+  await confirmation.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(page.getByRole("button", { name: "Experiments Log" })).toBeFocused();
   expect(errors).toEqual([]);
 });

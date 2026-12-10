@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   modelKey,
   modelLabel,
@@ -17,6 +17,7 @@ import {
 import ShapWaterfallChart from "../components/ShapWaterfallChart";
 import ModelTypeBadge from "../components/ModelTypeBadge";
 import ConfirmModal from "../components/ConfirmModal";
+import useDialogFocus from "../components/useDialogFocus";
 import ClientSelector from "./ClientSelector";
 import FeatureOverridePanel, { CATEGORICAL_FIELDS } from "../components/FeatureOverridePanel";
 
@@ -109,7 +110,10 @@ const ScenarioResult = ({ result }) => {
   </div>;
 };
 
-const ExperimentResultModal = ({ exp, onClose, onRepeat }) => {
+const focusDraftOrHistory = () => document.getElementById("assessment-client-id") || document.getElementById("history-tab");
+
+const ExperimentResultModal = ({ exp, onClose, onRepeat, returnFocusRef }) => {
+  const dialogRef = useDialogFocus(onClose, returnFocusRef, focusDraftOrHistory);
   const display = getExperimentDisplay(exp);
   if (!display) return null;
 
@@ -124,6 +128,11 @@ const ExperimentResultModal = ({ exp, onClose, onRepeat }) => {
   return (
     <div
       className="fixed inset-0 bg-black/50 z-[9999] flex items-center justify-center p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="result-dialog-title"
+      tabIndex={-1}
+      ref={dialogRef}
       onClick={onClose}
     >
       {display.type === "compare" ? (
@@ -131,7 +140,7 @@ const ExperimentResultModal = ({ exp, onClose, onRepeat }) => {
           className="bg-card border border-border rounded-md p-8 shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto"
           onClick={(e) => e.stopPropagation()}
         >
-          <h2 className="text-xl font-bold mb-2 text-main text-center">
+          <h2 id="result-dialog-title" className="text-xl font-bold mb-2 text-main text-center">
             Model Comparison
           </h2>
           {subtitle}
@@ -192,7 +201,7 @@ const ExperimentResultModal = ({ exp, onClose, onRepeat }) => {
               className={`bg-card border border-border rounded-md p-8 shadow-2xl w-full max-h-[90vh] overflow-y-auto text-center ${shapData ? "max-w-2xl" : "max-w-sm"}`}
               onClick={(e) => e.stopPropagation()}
             >
-              <h2 className="text-xl font-bold mb-2 text-main">
+              <h2 id="result-dialog-title" className="text-xl font-bold mb-2 text-main">
                 Assessment Result
               </h2>
               {subtitle}
@@ -237,6 +246,7 @@ const ExperimentResultModal = ({ exp, onClose, onRepeat }) => {
 };
 
 export default function Dashboard() {
+  const resultOpenerRef = useRef(null);
   const [activeTab, setActiveTab] = useState("new-assessment");
   const [experiments, setExperiments] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -325,6 +335,7 @@ export default function Dashboard() {
 
   const handleSubmitAssessment = async (e) => {
     e.preventDefault();
+    resultOpenerRef.current = e.nativeEvent.submitter || document.activeElement;
     setLoading(true);
     setError("");
     try {
@@ -517,6 +528,7 @@ export default function Dashboard() {
         ].map(({ id, label, icon }) => (
           <button
             key={id}
+            id={id === "history" ? "history-tab" : undefined}
             onClick={() => setActiveTab(id)}
             className={`pb-4 px-1 flex items-center gap-2 text-sm font-medium transition-all border-b-2 ${
               activeTab === id
@@ -539,11 +551,12 @@ export default function Dashboard() {
             </h2>
             <form onSubmit={handleSubmitAssessment}>
               <div className="mb-5">
-                <label className="block text-sm font-medium mb-2 text-main">
+                <label htmlFor="assessment-client-id" className="block text-sm font-medium mb-2 text-main">
                   Client ID
                 </label>
                 <input
                   type="number"
+                  id="assessment-client-id"
                   name="sk_id_curr"
                   className="form-input"
                   value={formData.sk_id_curr}
@@ -617,10 +630,11 @@ export default function Dashboard() {
 
               {models.length > 0 && (
                 <div className="mb-5">
-                  <label className="block text-sm font-medium mb-2 text-main">
+                  <label htmlFor="assessment-model" className="block text-sm font-medium mb-2 text-main">
                     Scoring Model
                   </label>
                   <select
+                    id="assessment-model"
                     className="form-select"
                     value={selectedModelId ?? ""}
                     onChange={(e) => setSelectedModelId(e.target.value)}
@@ -670,10 +684,11 @@ export default function Dashboard() {
                         and identical overrides. Historical aggregates stay
                         fixed.
                       </p>
-                      <label className="block text-sm font-medium mb-2 text-main">
+                      <label htmlFor="assessment-model-b" className="block text-sm font-medium mb-2 text-main">
                         Model B
                       </label>
                       <select
+                        id="assessment-model-b"
                         className="form-select"
                         value={selectedModelIdB ?? ""}
                         onChange={(e) => setSelectedModelIdB(e.target.value)}
@@ -755,7 +770,10 @@ export default function Dashboard() {
                 <div
                   key={exp.id}
                   className="bg-card border border-border rounded-md p-6 shadow-sm flex flex-col cursor-pointer hover:border-primary transition-colors"
-                  onClick={() => setSelectedExperiment(exp)}
+                  onClick={(event) => {
+                    resultOpenerRef.current = event.currentTarget.querySelector("[data-open-result]");
+                    setSelectedExperiment(exp);
+                  }}
                 >
                   <div className="flex justify-between items-center mb-4">
                     <span className="text-xs font-medium text-muted">
@@ -832,7 +850,12 @@ export default function Dashboard() {
                     </p>
                   </div>
 
-                  <div className="flex justify-between items-center pt-4 border-t border-border mt-auto">
+                  <div className="flex flex-wrap gap-2 justify-between items-center pt-4 border-t border-border mt-auto">
+                    <button type="button" data-open-result className="text-xs font-semibold text-main underline underline-offset-2" onClick={(event) => {
+                      event.stopPropagation();
+                      resultOpenerRef.current = event.currentTarget;
+                      setSelectedExperiment(exp);
+                    }}>Open result</button>
                     <span className="text-[10px] text-muted">
                       {new Date(exp.created_at).toLocaleDateString("ru-RU")}
                     </span>
@@ -867,13 +890,18 @@ export default function Dashboard() {
       {selectedExperiment && (
         <ExperimentResultModal
           exp={selectedExperiment}
+          returnFocusRef={resultOpenerRef}
           onClose={() => setSelectedExperiment(null)}
-          onRepeat={repeatExperiment}
+          onRepeat={(exp) => {
+            resultOpenerRef.current = null;
+            repeatExperiment(exp);
+          }}
         />
       )}
 
       {showDeleteModal && (
         <ConfirmModal
+          fallbackFocus={focusDraftOrHistory}
           message="This assessment history will be permanently removed."
           onConfirm={confirmDeleteExperiment}
           onCancel={() => setShowDeleteModal(false)}

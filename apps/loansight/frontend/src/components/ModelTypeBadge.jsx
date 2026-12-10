@@ -8,7 +8,7 @@ const TYPE_COLORS = {
 export default function ModelTypeBadge({ type }) {
   const color = TYPE_COLORS[type?.toLowerCase()] ?? 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300';
   return (
-    <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${color}`}>
+    <span className={`inline-block flex-none max-w-[40%] break-words px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${color}`}>
       {type}
     </span>
   );

@@ -43,8 +43,8 @@ export default function Models() {
                 key={modelKey(entry.model)}
                 className="bg-card border border-border rounded-md p-6 shadow-sm flex flex-col"
               >
-                <div className="flex items-start justify-between mb-3">
-                  <h3 className="text-base font-semibold text-main">
+                <div className="flex items-start justify-between gap-3 mb-3">
+                  <h3 className="min-w-0 flex-1 break-words text-base font-semibold text-main">
                     {modelLabel(entry.model)}
                   </h3>
                   <ModelTypeBadge type={entry.algorithm} />
