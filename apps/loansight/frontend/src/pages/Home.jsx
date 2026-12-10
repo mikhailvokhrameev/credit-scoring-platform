@@ -128,7 +128,7 @@ export default function Home() {
         <section className="repro section-width"><h2>Built to be reproduced.</h2><p>Follow the data preparation, model artifacts and release process in the repository. The sandbox connects an experiment to the model version and its result, so you can trace the conditions behind it.</p><a href={github}>Explore the repository <span aria-hidden="true">↗</span></a></section>
         <section className="closing section-width"><h2>Ready to explore the difference?</h2><p>Start an experiment in the sandbox.</p><Link className="landing-button closing-button" to="/sandbox">Open sandbox <span aria-hidden="true">↗</span></Link></section>
       </main>
-      <footer className="landing-footer section-width"><strong>Credit Risk Sandbox</strong><p>A research prototype using the Home Credit Default Risk dataset. Not a lending decision tool.</p><div><a href={github}>GitHub</a><a href="https://www.kaggle.com/competitions/home-credit-default-risk">Home Credit</a><a href="https://kedhar-components.pages.dev/#teal-treasury-landing">Design reference: Treasury</a></div></footer>
+      <footer className="landing-footer section-width"><strong>Credit Risk Sandbox</strong><p>A research prototype using the Home Credit Default Risk dataset. Not a lending decision tool.</p><div><a href="#how-it-works">How it works</a><a href={github}>GitHub</a><a href="https://www.kaggle.com/competitions/home-credit-default-risk">Home Credit</a><a href="https://kedhar-components.pages.dev/#teal-treasury-landing">Design reference: Treasury</a></div></footer>
     </div>
   );
 }

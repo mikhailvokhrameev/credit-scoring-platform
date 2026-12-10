@@ -23,7 +23,7 @@
   z-index: 20;
   background: var(--paper);
 }
-.landing-header.scrolled {
+.landing.scrolled .landing-header {
   border-bottom: 1px solid var(--rule);
 }
 .landing-nav {
