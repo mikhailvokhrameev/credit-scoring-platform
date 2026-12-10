@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 test.skip(!process.env.E2E_BASE_URL, 'Requires the synthetic real stack');
 
 test('synthetic release serves a real assessment', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/sandbox');
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   await page.getByRole('button', { name: 'Select Client' }).click();
   await page.getByRole('button', { name: /first/ }).click();
@@ -24,7 +24,7 @@ test('synthetic release serves a real assessment', async ({ page }) => {
 
 
 test('history survives backend restart without an account', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/sandbox');
   await page.getByRole('button', { name: 'Experiments Log' }).click();
   await expect(page.getByText(/credit_scoring_lgbm/).first()).toBeVisible();
 });

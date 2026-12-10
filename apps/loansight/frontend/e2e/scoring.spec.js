@@ -106,7 +106,7 @@ test("guest → client → what-if → prediction → comparison → shared hist
   });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto("/");
+  await page.goto("/sandbox");
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await expect(page.getByRole("note")).toContainText("historical Home Credit");
   await page.getByRole("button", { name: "Select Client" }).click();

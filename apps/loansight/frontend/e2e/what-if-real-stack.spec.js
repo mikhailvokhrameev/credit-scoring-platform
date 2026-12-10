@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 test.skip(!process.env.E2E_BASE_URL, 'Requires the synthetic real stack');
 
 test('repeat and restore what-if across exact model versions', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/sandbox');
   await page.getByRole('button', { name: 'Select Client' }).click();
   await page.getByRole('button', { name: /first/ }).click();
   await page.getByRole('button', { name: 'Manual Override' }).click();
@@ -89,7 +89,7 @@ test('repeat and restore what-if across exact model versions', async ({ page }) 
 
 test('saved results remain readable when scoring service is unavailable', async ({ page }) => {
   test.skip(!process.env.E2E_OFFLINE_HISTORY, 'Requires serving to be stopped after scoring');
-  await page.goto('/');
+  await page.goto('/sandbox');
   await page.getByRole('button', { name: 'Experiments Log' }).click();
   await page.getByText(/credit_scoring_lgbm/).first().click();
   await expect(page.getByText('Original prediction:', { exact: false }).first()).toBeVisible();

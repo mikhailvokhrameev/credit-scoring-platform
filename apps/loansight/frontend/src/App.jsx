@@ -1,8 +1,9 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import Dashboard from './pages/Dashboard';
 import Models from './pages/Models';
 import Navbar from './components/Navbar';
+import Home from './pages/Home';
 
 export default function App() {
   const [theme, setTheme] = useState(localStorage.getItem('theme') || 'light');
@@ -22,17 +23,22 @@ export default function App() {
 
   return (
     <BrowserRouter>
-        <div className="app-container">
-          <Navbar theme={theme} toggleTheme={toggleTheme} />
-          <main className="main-content">
-            <Routes>
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/dashboard" element={<Dashboard />} />
-              <Route path="/models" element={<Models />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </main>
-        </div>
+      <div className="app-container">
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/dashboard" element={<Navigate to="/sandbox" replace />} />
+          <Route element={
+            <>
+              <Navbar theme={theme} toggleTheme={toggleTheme} />
+              <main className="main-content"><Outlet /></main>
+            </>
+          }>
+            <Route path="/sandbox" element={<Dashboard />} />
+            <Route path="/models" element={<Models />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </div>
     </BrowserRouter>
   );
 }

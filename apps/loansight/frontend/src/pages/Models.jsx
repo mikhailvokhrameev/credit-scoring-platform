@@ -34,6 +34,9 @@ export default function Models() {
             Release: {catalog.release_id}. Status describes inclusion in this
             release.
           </p>
+          {catalog.models.length === 0 && (
+            <p className="text-sm text-muted" role="status">No model versions are available in this release.</p>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
             {catalog.models.map((entry) => (
               <div
@@ -59,7 +62,7 @@ export default function Models() {
                     : "Unavailable in bundle"}
                 </p>
                 <p className="text-xs text-muted break-all mb-4">
-                  Feature set: {entry.feature_set_id}
+                  Feature set: {entry.feature_set_id || "Unavailable"}
                 </p>
                 <div className="grid grid-cols-2 gap-4 pt-4 border-t border-border">
                   {Object.entries(entry.metrics || {})

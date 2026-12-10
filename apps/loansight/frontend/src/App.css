@@ -3,10 +3,18 @@
 }
 
 .main-content {
-  @apply flex-1 p-8 max-w-[1000px] mx-auto w-full;
+  @apply flex-1 p-4 sm:p-8 max-w-[1000px] mx-auto w-full;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .form-input,
 .form-select {
-  @apply w-full p-[0.625rem] border border-border rounded-sm text-sm bg-bg text-main transition-all duration-200 focus:border-primary focus:outline-none;
+  @apply w-full p-[0.625rem] border border-[var(--control-border)] rounded-sm text-sm bg-card text-main transition-all duration-200 focus:border-primary;
+}
+
+.form-input:focus-visible,
+.form-select:focus-visible {
+  outline: 2px solid #287e83;
+  outline-offset: 2px;
 }

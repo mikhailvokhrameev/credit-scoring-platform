@@ -505,7 +505,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      <div className="flex gap-6 border-b border-border mb-8">
+      <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border mb-8">
         {[
           {
             id: "new-assessment",

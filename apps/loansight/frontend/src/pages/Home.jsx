@@ -1,129 +1,134 @@
-import { Link, Navigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { Fragment, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import { gsap } from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import './Home.css';
 
-const features = [
-  {
-    title: "Instant Risk Scoring",
-    desc: "Explore demonstration default probabilities from versioned ML models on the historical Home Credit dataset.",
-  },
-  {
-    title: "SHAP Explainability",
-    desc: "Every score comes with a waterfall chart showing exactly which features drove the result up or down.",
-  },
-  {
-    title: "Manual Feature Overrides",
-    desc: "Adjust income, credit amount, and other features to run what-if scenarios and explore demonstration what-if scenarios.",
-  },
-  {
-    title: "Home Credit Scenario Units",
-    desc: "Monetary features use условные единицы Home Credit. Historical aggregates stay fixed in each scenario.",
-  },
-  {
-    title: "Model Comparison",
-    desc: "Run two models side-by-side on the same client and measure how much their scores diverge.",
-  },
-  {
-    title: "Experiment History",
-    desc: "Every assessment is saved. Browse past results, compare outcomes, or delete records you no longer need.",
-  },
-];
-
-const steps = [
-  {
-    step: "01",
-    title: "Pick a Client",
-    desc: "Select a borrower profile from the presets or use the Client Search.",
-  },
-  {
-    step: "02",
-    title: "Configure the Assessment",
-    desc: "Choose Auto mode to use stored data as-is, or switch to Manual to override specific raw application features.",
-  },
-  {
-    step: "03",
-    title: "Select a Model",
-    desc: "Score with a single ML model variant or enable Compare mode to pit two models against each other.",
-  },
-  {
-    step: "04",
-    title: "Review the Result",
-    desc: "Get a risk label, default probability, and a SHAP waterfall chart — all in one view.",
-  },
-];
+const github = 'https://github.com/mikhailvokhrameev/credit-scoring-platform';
 
 export default function Home() {
-  const { isAuthenticated } = useAuth();
+  const page = useRef(null);
 
-  if (isAuthenticated) return <Navigate to="/dashboard" replace />;
+  useEffect(() => {
+    const root = page.current;
+    const select = gsap.utils.selector(root);
+    gsap.registerPlugin(ScrollTrigger);
+    const media = gsap.matchMedia(root);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const updateHeader = () => {
+      root.classList.toggle('scrolled', window.scrollY > 24);
+      if (reducedMotion.matches) {
+        const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+        select('.reading-progress')[0].style.transform = `scaleX(${scrollable > 0 ? window.scrollY / scrollable : 0})`;
+      }
+    };
+
+    updateHeader();
+    window.addEventListener('scroll', updateHeader, { passive: true });
+    reducedMotion.addEventListener('change', updateHeader);
+    media.add({ motion: '(prefers-reduced-motion: no-preference)', wide: '(min-width: 900px)' }, ({ conditions }) => {
+      if (!conditions.motion) return;
+      const wide = conditions.wide;
+      const intro = gsap.timeline({ defaults: { ease: 'power4.out' } });
+      intro
+        .from(select('.hero-word'), { yPercent: 118, rotate: 3, duration: 1.15, stagger: 0.055 })
+        .from(select('.hero-fade'), { y: 18, opacity: 0, duration: 0.9, stagger: 0.08 }, '-=0.8')
+        .from(select('.preview-wrap'), { y: 140, opacity: 0, duration: 1.3 }, '-=0.75');
+
+      gsap.fromTo(select('.reading-progress'), { scaleX: 0 }, {
+        scaleX: 1, ease: 'none',
+        scrollTrigger: { trigger: root, start: 'top top', end: 'bottom bottom', scrub: 0.3 },
+      });
+      gsap.fromTo(select('.demo-frame'), { rotateX: wide ? 24 : 12, scale: wide ? 0.9 : 0.96 }, {
+        rotateX: 0, scale: 1, ease: 'none',
+        scrollTrigger: { trigger: select('.preview-wrap')[0], start: 'top 96%', end: wide ? 'top 18%' : 'top 40%', scrub: 0.7 },
+      });
+      gsap.fromTo(select('.how-word'), { opacity: 0.65 }, {
+        opacity: 1, stagger: 0.05, ease: 'none',
+        scrollTrigger: { trigger: select('.how h2')[0], start: 'top 82%', end: 'bottom 48%', scrub: true },
+      });
+      ScrollTrigger.batch(select('.steps article'), {
+        start: 'top 90%', once: true,
+        onEnter: (elements) => gsap.from(elements, { y: 34, opacity: 0, duration: 0.95, stagger: 0.07, ease: 'power3.out' }),
+      });
+      gsap.fromTo(select('.closing'), { scale: 0.9 }, {
+        scale: 1, ease: 'none',
+        scrollTrigger: { trigger: select('.closing')[0], start: 'top 98%', end: 'top 45%', scrub: 0.6 },
+      });
+    });
+
+    return () => {
+      window.removeEventListener('scroll', updateHeader);
+      reducedMotion.removeEventListener('change', updateHeader);
+      media.revert();
+    };
+  }, []);
 
   return (
-    <div className="flex flex-col items-center py-16 px-4">
-      {/* Hero */}
-      <div className="text-center max-w-2xl mb-16">
-        <h1 className="text-4xl md:text-5xl font-bold mb-5 tracking-tight text-main leading-tight">
-          Credit Risk Scoring,
-          <br />
-          Explained.
-        </h1>
-        <p className="text-muted text-lg leading-relaxed mb-8">
-          LoanSight runs classic ML models trained on the Kaggle Home Credit
-          dataset to produce instant, interpretable default-probability scores —
-          with SHAP explanations for every prediction.
-        </p>
-        <div className="flex gap-4 justify-center">
-          <Link
-            to="/register"
-            className="px-8 py-3 text-base font-semibold rounded-sm bg-primary text-primary-foreground hover:bg-primary-hover shadow-md transition-all"
-          >
-            Get Started
-          </Link>
-          <Link
-            to="/login"
-            className="px-8 py-3 text-base font-semibold rounded-sm border border-border text-main bg-transparent hover:bg-hover-bg transition-all"
-          >
-            Log In
-          </Link>
+    <div className="landing" ref={page}>
+      <header className="landing-header">
+        <div className="landing-nav">
+          <Link className="landing-brand" to="/">Credit Risk Sandbox</Link>
+          <nav aria-label="Main navigation">
+            <a className="landing-nav-secondary" href="#how-it-works">How it works</a>
+            <a className="landing-nav-secondary" href={github}>GitHub</a>
+            <Link className="landing-nav-cta" to="/sandbox">Open sandbox <span aria-hidden="true">↗</span></Link>
+          </nav>
         </div>
-      </div>
-
-      {/* How it works */}
-      <div className="w-full max-w-4xl mb-20">
-        <h2 className="text-sm font-bold uppercase tracking-widest text-muted text-center mb-8">
-          How it works
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {steps.map(({ step, title, desc }) => (
-            <div
-              key={step}
-              className="bg-card border border-border rounded-md p-6 shadow-sm"
-            >
-              <p className="text-3xl font-black text-primary opacity-30 mb-3 leading-none">
-                {step}
-              </p>
-              <h3 className="text-sm font-bold text-main mb-2">{title}</h3>
-              <p className="text-xs text-muted leading-relaxed">{desc}</p>
+        <div className="reading-progress" aria-hidden="true" />
+      </header>
+      <main>
+        <section className="hero">
+          <h1 aria-label="Credit risk, made explainable.">
+            <span className="hero-line" aria-hidden="true"><span className="hero-word">Credit</span>{' '}<span className="hero-word">risk,</span></span>
+            <span className="hero-line hero-accent" aria-hidden="true"><span className="hero-word">made</span>{' '}<span className="hero-word">explainable.</span></span>
+          </h1>
+          <p className="hero-fade">Explore how model versions assess the same profile, compare their predictions, and understand what drives the difference.</p>
+          <div className="hero-actions hero-fade">
+            <Link className="landing-button primary" to="/sandbox">Open sandbox <span aria-hidden="true">↗</span></Link>
+            <a className="landing-button secondary" href={github}>View GitHub <span aria-hidden="true">↗</span></a>
+          </div>
+        </section>
+        <section className="preview-wrap" aria-label="Demonstration comparison">
+          <div className="demo-frame">
+            <div className="demo-top"><strong>Credit Risk Sandbox</strong><span>Demo · illustrative data</span></div>
+            <div className="demo-content">
+              <div className="demo-profile">
+                <p className="demo-label">Applicant profile</p>
+                <h2>Demonstration profile</h2>
+                <p>Synthetic example · no personal data</p>
+                <div className="demo-field"><span>Annual income</span><strong>180,000</strong><small>Home Credit units</small></div>
+              </div>
+              <div className="demo-results">
+                <div className="demo-results-heading"><div><p className="demo-label">Comparison</p><h2>One profile, two versions</h2></div><span className="demo-pill">Demo</span></div>
+                <div className="demo-table" role="table" aria-label="Illustrative predicted default probabilities">
+                  <div className="demo-row demo-table-head" role="row"><span role="columnheader">Model version</span><span role="columnheader">Predicted PD</span></div>
+                  <div className="demo-row" role="row"><span role="cell">Model A · v1</span><strong role="cell">8.4%</strong></div>
+                  <div className="demo-row" role="row"><span role="cell">Model B · v2</span><strong role="cell">12.1%</strong></div>
+                </div>
+                <div className="demo-disagreement"><span>Disagreement</span><strong>3.7 pp</strong></div>
+                <p className="demo-note">Illustrative values, not predictions. This preview does not save an experiment.</p>
+                <Link className="demo-next" to="/sandbox">Open sandbox <span aria-hidden="true">↗</span></Link>
+              </div>
             </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Features */}
-      <div className="w-full max-w-4xl">
-        <h2 className="text-sm font-bold uppercase tracking-widest text-muted text-center mb-8">
-          What you get
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {features.map(({ title, desc }) => (
-            <div
-              key={title}
-              className="bg-card border border-border rounded-md p-6 shadow-sm hover:shadow-md transition-shadow"
-            >
-              <h3 className="text-sm font-bold mb-2 text-main">{title}</h3>
-              <p className="text-sm text-muted leading-relaxed">{desc}</p>
-            </div>
-          ))}
-        </div>
-      </div>
+          </div>
+        </section>
+        <section className="how section-width" id="how-it-works">
+          <h2 aria-label="From a profile to a more understandable prediction.">
+            {['From', 'a', 'profile', 'to', 'a', 'more', 'understandable', 'prediction.'].map((word, index) => (
+              <Fragment key={`${word}-${index}`}><span className={`how-word${index > 5 ? ' how-accent' : ''}`} aria-hidden="true">{word}</span>{' '}</Fragment>
+            ))}
+          </h2>
+          <div className="steps">
+            <article><h3>Choose a profile</h3><p>Start with a prepared profile or find one by ID, then inspect its available features.</p></article>
+            <article><h3>Compare versions</h3><p>Run compatible model versions on the same profile and see their predicted default probabilities.</p></article>
+            <article><h3>Explore the result</h3><p>Inspect available explanations and change supported inputs to explore a what-if scenario.</p></article>
+          </div>
+        </section>
+        <section className="repro section-width"><h2>Built to be reproduced.</h2><p>Follow the data preparation, model artifacts and release process in the repository. The sandbox connects an experiment to the model version and its result, so you can trace the conditions behind it.</p><a href={github}>Explore the repository <span aria-hidden="true">↗</span></a></section>
+        <section className="closing section-width"><h2>Ready to explore the difference?</h2><p>Start an experiment in the sandbox.</p><Link className="landing-button closing-button" to="/sandbox">Open sandbox <span aria-hidden="true">↗</span></Link></section>
+      </main>
+      <footer className="landing-footer section-width"><strong>Credit Risk Sandbox</strong><p>A research prototype using the Home Credit Default Risk dataset. Not a lending decision tool.</p><div><a href={github}>GitHub</a><a href="https://www.kaggle.com/competitions/home-credit-default-risk">Home Credit</a><a href="https://kedhar-components.pages.dev/#teal-treasury-landing">Design reference: Treasury</a></div></footer>
     </div>
   );
 }
