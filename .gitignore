@@ -50,6 +50,12 @@ docs/superpowers/
 docs/old readmes
 docs/agents
 AGENTS.md
+DESIGN.md
+PRODUCT.md
+
+.impeccable/
+.github/
+.agents/
 
 # Frontend browser test outputs
 playwright-report/
