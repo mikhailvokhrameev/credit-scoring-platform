@@ -82,3 +82,23 @@ body.dark-theme {
 ::selection { background: #d7d2af; color: #102f35; }
 
 body { font-family: Inter, system-ui, sans-serif; }
+
+.risk-lens { container-type: inline-size; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border-color); text-align: left; min-width: 0; }
+.risk-lens h3 { font-weight: 600; font-size: 1.125rem; }
+.risk-lens-model { margin-top: 8px; font-weight: 600; overflow-wrap: anywhere; }
+.risk-lens-scale { margin-top: 12px; color: var(--text-muted); font-size: 0.875rem; overflow-wrap: anywhere; }
+.risk-lens-list { margin-top: 12px; display: grid; gap: 12px; }
+.risk-lens-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 1.3fr) auto; gap: 12px; align-items: center; font-size: 0.875rem; }
+.risk-lens-name { overflow-wrap: anywhere; }
+.risk-lens-value { grid-column: 3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.risk-lens-track { grid-column: 2; grid-row: 1; position: relative; height: 18px; background: linear-gradient(to right, transparent calc(50% - .5px), var(--text-muted) calc(50% - .5px), var(--text-muted) calc(50% + .5px), transparent calc(50% + .5px)); }
+.risk-lens-bar { position: absolute; top: 3px; height: 12px; }
+.risk-lens-bar.positive { left: 50%; background: #AD5945; }
+.risk-lens-bar.negative { right: 50%; background: #287E83; }
+@container (max-width: 500px) { .risk-lens-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; } .risk-lens-value { grid-column: 2; } .risk-lens-track { grid-column: 1 / -1; grid-row: 2; } }
+
+.waterfall-scroll { overflow-x: auto; }
+.waterfall-chart { min-width: 520px; }
+.result-views { display: flex; gap: 24px; margin-bottom: 12px; border-bottom: 1px solid var(--border-color); }
+.result-views button { padding: 0 0 10px; border-bottom: 2px solid transparent; font-weight: 600; }
+.result-views button[aria-pressed="true"] { border-color: var(--text-main); }

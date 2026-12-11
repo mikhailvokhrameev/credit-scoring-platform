@@ -542,6 +542,7 @@ test("comparison lets the user choose the explanation focus without changing the
   fireEvent.click(screen.getByRole("button", { name: "Compare Models" }));
   await screen.findByRole("dialog", { name: "Model Comparison" });
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  fireEvent.click(screen.getByRole("button", { name: "Explain" }));
   fireEvent.change(screen.getByRole("combobox", { name: "Explanation focus" }), { target: { value: modelKey(refB) } });
   expect(screen.getByText(/Explanation unavailable/i)).toBeInTheDocument();
   expect(screen.getByText(/Current run/)).toBeInTheDocument();

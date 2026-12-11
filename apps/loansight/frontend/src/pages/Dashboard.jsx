@@ -15,6 +15,7 @@ import {
   UserIcon,
 } from "../components/Icons";
 import ShapWaterfallChart from "../components/ShapWaterfallChart";
+import RiskLens from "../components/RiskLens";
 import ModelTypeBadge from "../components/ModelTypeBadge";
 import ConfirmModal from "../components/ConfirmModal";
 import useDialogFocus from "../components/useDialogFocus";
@@ -315,6 +316,7 @@ export default function Dashboard() {
   const [featuresError, setFeaturesError] = useState("");
   const [lastRun, setLastRun] = useState(null);
   const [explanationFocus, setExplanationFocus] = useState(null);
+  const [resultView, setResultView] = useState("overview");
   const invalidThreshold = threshold !== "" && (!Number.isFinite(Number(threshold)) || Number(threshold) < 0 || Number(threshold) > 1);
   const draftKey = JSON.stringify({ client: formData.sk_id_curr, selectedModelId, selectedModelIdB: compareMode ? selectedModelIdB : null, compareMode, assessmentMode, numericOverrides, categoricalOverrides, threshold, draftSnapshot });
   const draftRef = useRef({ key: draftKey, revision: 0 });
@@ -805,9 +807,12 @@ export default function Dashboard() {
             <p className="playground-subtitle">Choose an exact released version and run it on the selected profile.</p>
                   {lastRun ? (
         <section className="mb-6 p-4 border border-border rounded-md bg-card" aria-label="Overview">
-          <h2 className="text-lg font-semibold">Overview</h2>
+          <div className="result-views" aria-label="Result views">
+            <button type="button" aria-pressed={resultView === "overview"} onClick={() => setResultView("overview")}>Overview</button>
+            <button type="button" aria-pressed={resultView === "explain"} onClick={() => setResultView("explain")}>Explain</button>
+          </div>
           <p className="text-sm text-muted">{lastRun.revision === draftRef.current.revision && draftRef.current.key === draftKey ? "Current run" : "Previous run · the draft has changed"} · Profile {lastRun.experiment.sk_id_curr}</p>
-          {lastRun.experiment.results.map((result) => (
+          {resultView === "overview" && <>{lastRun.experiment.results.map((result) => (
             <div className="mt-3 break-words" key={modelKey(result.model)}>
               <p className="font-medium">{result.model.registered_name}</p>
               <p className="text-sm">Version: {result.model.version}</p>
@@ -819,7 +824,8 @@ export default function Dashboard() {
           ))}
           {lastRun.experiment.results.length === 2 && <p className="text-xs text-muted">PD scale: 0–100%</p>}
           {lastRun.experiment.results.length === 2 && <p className="mt-3 text-sm font-medium">PD difference: {lastRun.experiment.results.every((result) => typeof result.probability === "number") ? `${(Math.abs(lastRun.experiment.results[0].probability - lastRun.experiment.results[1].probability) * 100).toFixed(2)} percentage points` : "Unavailable"}</p>}
-          {lastRun.experiment.results.length > 1 ? <label className="block text-sm mt-4">Explanation focus
+          </>}
+          {resultView === "explain" && <>{lastRun.experiment.results.length > 1 ? <label className="block text-sm mt-4">Explanation focus
             <select className="form-select mt-1" value={explanationFocus ?? ""} onChange={(event) => setExplanationFocus(event.target.value)}>
               {lastRun.experiment.results.map((result) => <option key={modelKey(result.model)} value={modelKey(result.model)}>{modelLabel(result.model)}</option>)}
             </select>
@@ -827,8 +833,9 @@ export default function Dashboard() {
           {(() => {
             const focused = lastRun.experiment.results.find((result) => modelKey(result.model) === explanationFocus) || lastRun.experiment.results[0];
             const explanation = explanationData(focused.explanation);
-            return explanation ? <ShapWaterfallChart shapValues={explanation} loading={false} /> : <p className="text-sm text-muted mt-2">Explanation unavailable</p>;
+            return <><RiskLens result={focused} />{explanation && <ShapWaterfallChart shapValues={explanation} loading={false} />}</>;
           })()}
+          </>}
           <button type="button" className="profile-choose" onClick={(event) => { resultOpenerRef.current = event.currentTarget; setSelectedExperiment(lastRun.experiment); }}>Open result details</button>
         </section>
       ) : <section className="playground-empty" aria-label="Overview"><h2>Overview</h2><p>Select a profile and run a version to see its predicted PD and provenance.</p></section>}

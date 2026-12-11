@@ -58,7 +58,7 @@ const buildWaterfallRows = ({
 
   const items = [];
 
-  if (n_other > 0 && other_sum !== 0) {
+  if (n_other > 0) {
     items.push({
       name: `${n_other} other features`,
       label: `${n_other} other features`,
@@ -129,7 +129,7 @@ const CustomTooltip = ({ active, payload }) => {
       </p>
       <p
         style={{
-          color: row.value >= 0 ? "#fd1158" : "#408efc",
+          color: row.value >= 0 ? "#AD5945" : "#287E83",
           fontSize: 13,
           fontWeight: 600,
         }}
@@ -192,13 +192,15 @@ export default function ShapWaterfallChart({ shapValues, loading }) {
         )
       </h3>
 
-      <details className="mb-4 text-sm">
+      <details className="mb-4 text-sm" open>
         <summary className="cursor-pointer">Explanation values</summary>
         <p>Base value: {expected_value}</p>
         <ul>{Object.entries(shapValues.features).map(([name, value]) => <li key={name}>{name}: {value >= 0 ? "+" : ""}{value}</li>)}</ul>
         {shapValues.n_other > 0 && <p>{shapValues.n_other} other features: {shapValues.other_sum >= 0 ? "+" : ""}{shapValues.other_sum}</p>}
         <p>Result in explanation scale: {finalValue}</p>
       </details>
+      <div className="waterfall-scroll" role="region" aria-label="Waterfall chart" tabIndex={0}>
+      <div className="waterfall-chart">
       <ResponsiveContainer width="100%" height={chartHeight}>
         <BarChart
           data={rows}
@@ -275,21 +277,23 @@ export default function ShapWaterfallChart({ shapValues, loading }) {
             {rows.map((row, i) => (
               <Cell
                 key={i}
-                fill={row.value >= 0 ? "#fd1158" : "#408efc"}
+                fill={row.value >= 0 ? "#AD5945" : "#287E83"}
                 fillOpacity={row.isOther ? 0.55 : 1}
               />
             ))}
           </Bar>
         </BarChart>
       </ResponsiveContainer>
+      </div>
+      </div>
 
       <div className="flex items-center gap-4 mt-2">
         <span className="flex items-center gap-1.5 text-[11px] text-muted">
-          <span className="inline-block w-3 h-3 rounded-sm bg-[#fd1158]" />{" "}
+          <span className="inline-block w-3 h-3 rounded-sm bg-[#AD5945]" />{" "}
           increases the risk
         </span>
         <span className="flex items-center gap-1.5 text-[11px] text-muted">
-          <span className="inline-block w-3 h-3 rounded-sm bg-[#408efc]" />{" "}
+          <span className="inline-block w-3 h-3 rounded-sm bg-[#287E83]" />{" "}
           decreases the risk
         </span>
       </div>
