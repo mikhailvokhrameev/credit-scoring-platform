@@ -56,6 +56,10 @@ test('repeat and restore what-if across exact model versions', async ({ page }) 
   expect(comparison.ok()).toBeTruthy();
   const compared = await comparison.json();
   expect(compared.results).toHaveLength(2);
+  expect(compared.results.map(result => result.model.registered_name)).toEqual(['credit_scoring_lgbm', 'credit_scoring_lgbm']);
+  expect(new Set(compared.results.map(result => result.model.version)).size).toBe(2);
+  expect(new Set(compared.results.map(result => result.run_id)).size).toBe(2);
+  expect(compared.results.every(result => result.run_id)).toBeTruthy();
   expect(compared.results.map(result => result.overrides)).toEqual([saved.results[0].overrides, saved.results[0].overrides]);
   expect(compared.results.map(result => result.snapshot_id)).toEqual([saved.results[0].snapshot_id, saved.results[0].snapshot_id]);
   expect(compared.results.map(result => result.experimental_threshold)).toEqual([0.37, 0.37]);
