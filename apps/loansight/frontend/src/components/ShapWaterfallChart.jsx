@@ -129,7 +129,7 @@ const CustomTooltip = ({ active, payload }) => {
       </p>
       <p
         style={{
-          color: row.value >= 0 ? "#AD5945" : "#287E83",
+          color: "var(--text-main)",
           fontSize: 13,
           fontWeight: 600,
         }}
@@ -199,7 +199,7 @@ export default function ShapWaterfallChart({ shapValues, loading }) {
         {shapValues.n_other > 0 && <p>{shapValues.n_other} other features: {shapValues.other_sum >= 0 ? "+" : ""}{shapValues.other_sum}</p>}
         <p>Result in explanation scale: {finalValue}</p>
       </details>
-      <div className="waterfall-scroll" role="region" aria-label="Waterfall chart" tabIndex={0}>
+      <div className="waterfall-scroll" role="region" aria-label="Waterfall chart">
       <div className="waterfall-chart">
       <ResponsiveContainer width="100%" height={chartHeight}>
         <BarChart

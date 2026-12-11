@@ -168,7 +168,9 @@ test("guest → client → what-if → prediction → comparison → shared hist
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByRole("region", { name: "Overview" })).toContainText("PD difference: 0.00 percentage points");
   await expect(page.getByRole("region", { name: "Overview" }).locator("meter")).toHaveCount(2);
+  await page.getByRole("button", { name: "Explain", exact: true }).click();
   await page.getByLabel("Explanation focus").selectOption(JSON.stringify(b));
+  await page.getByRole("button", { name: "Overview", exact: true }).click();
   await expect(page.getByRole("spinbutton", { name: "Loan Amount" })).toHaveValue("250");
   for (const width of [1280, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -185,6 +187,7 @@ test("guest → client → what-if → prediction → comparison → shared hist
   await page.getByRole("link", { name: "Models", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Model Registry" })).toBeVisible();
   await page.getByRole("link", { name: "Experiments", exact: true }).click();
+  await page.getByRole("button", { name: "Explain", exact: true }).click();
   await expect(page.getByLabel("Explanation focus")).toHaveValue(JSON.stringify(b));
   await expect(page.getByRole("spinbutton", { name: "Loan Amount" })).toHaveValue("250");
   await expect(page.getByRole("combobox", { name: "Owns a Car" })).toHaveValue("N");
@@ -198,7 +201,7 @@ test("guest → client → what-if → prediction → comparison → shared hist
   await expect(page.getByText(/saved-run/)).toBeVisible();
   await expect(page.locator(".recharts-rectangle").first()).toBeVisible();
   const contributionBar = await page
-    .locator('path[fill="#408efc"]')
+    .locator('path[fill="#287E83"]')
     .first()
     .boundingBox();
   expect(contributionBar.height).toBeGreaterThan(5);
