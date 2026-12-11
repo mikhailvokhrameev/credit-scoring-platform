@@ -62,11 +62,13 @@ beforeEach(() => {
   );
   experimentsAPI.create.mockResolvedValue({ data: experiment });
 });
-test("catalog cards show exact version, evaluation partitions and no mutation actions", async () => {
+test("catalog exposes exact versions and evaluation partitions in the fingerprint", async () => {
   render(<Models />);
-  expect(await screen.findByText(/credit-lgbm.*17/)).toBeInTheDocument();
-  expect(screen.getAllByText(/holdout_roc_auc/i).length).toBe(2);
-  expect(screen.getAllByText(/final_oof_roc_auc/i)).toHaveLength(2);
+  fireEvent.click(await screen.findByRole("button", { name: /credit-lgbm.*version/i }));
+  fireEvent.click(screen.getByRole("button", { name: /credit-lgbm v17/i }));
+  expect(screen.getByText("holdout_roc_auc")).toBeInTheDocument();
+  expect(screen.getByText("final_oof_roc_auc")).toBeInTheDocument();
+  expect(screen.getByText("snapshot-1")).toBeInTheDocument();
   expect(screen.queryByText(/Add Model/)).toBeNull();
   expect(screen.queryByText(/delete/i)).toBeNull();
 });
@@ -444,4 +446,17 @@ test("reopening a canonical-threshold result does not set an experimental thresh
   fireEvent.click(screen.getByText("Open as new draft"));
   await screen.findByText("Manual Override");
   expect(screen.getByRole("spinbutton", { name: "Experimental threshold" })).toHaveValue(null);
+});
+
+test("search results let a family collapse and reopen with matching state", async () => {
+  render(<Models />);
+  fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "17" } });
+  const family = screen.getByRole("button", { name: /credit-lgbm.*version/i });
+  expect(family).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(family);
+  expect(family).toHaveAttribute("aria-expanded", "false");
+  expect(family).toHaveTextContent("+");
+  expect(screen.queryByRole("button", { name: /credit-lgbm v17/i })).toBeNull();
+  fireEvent.click(family);
+  expect(screen.getByRole("button", { name: /credit-lgbm v17/i })).toBeInTheDocument();
 });

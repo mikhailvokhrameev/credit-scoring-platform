@@ -121,6 +121,11 @@ test("guest → client → what-if → prediction → comparison → shared hist
   await page.getByRole("spinbutton", { name: "Loan Amount" }).fill("250");
   await page.getByRole("spinbutton", { name: "Age (years)" }).fill("41");
   await page.getByRole("combobox", { name: "Owns a Car" }).selectOption("N");
+  await page.getByRole("link", { name: "Models", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Model Registry" })).toBeVisible();
+  await page.getByRole("link", { name: "Experiments", exact: true }).click();
+  await expect(page.getByRole("spinbutton", { name: "Loan Amount" })).toHaveValue("250");
+  await expect(page.getByRole("combobox", { name: "Owns a Car" })).toHaveValue("N");
   await page.getByRole("button", { name: "Get Assessment" }).click();
   await expect(
     page.getByRole("heading", { name: "Assessment Result" }),

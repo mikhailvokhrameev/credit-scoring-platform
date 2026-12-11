@@ -18,3 +18,33 @@
   outline: 2px solid #287e83;
   outline-offset: 2px;
 }
+
+.registry-header { margin-bottom: 2rem; }
+.registry-header h1 { font-size: 1.75rem; font-weight: 650; }
+.registry-header p, .registry-release, .registry-placeholder { color: var(--text-muted); }
+.registry-release { margin-bottom: 1.5rem; font-size: .875rem; }
+.registry-search { display: block; max-width: 32rem; font-size: .875rem; font-weight: 600; margin-bottom: 1.5rem; }
+.registry-search input { display: block; margin-top: .5rem; }
+.registry-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(18rem, .8fr); gap: 1.5rem; align-items: start; }
+.registry-list, .registry-fingerprint, .registry-placeholder { border: 1px solid var(--border-color); background: var(--card-bg); min-width: 0; }
+.registry-family + .registry-family { border-top: 1px solid var(--border-color); }
+.registry-family-button, .registry-version { display: flex; width: 100%; min-height: 48px; align-items: center; justify-content: space-between; gap: 1rem; text-align: left; padding: .75rem 1rem; overflow-wrap: anywhere; }
+.registry-family-button { font-weight: 600; }
+.registry-family-button span:first-child, .registry-version span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.registry-family-button span:last-child, .registry-version span:last-child { color: var(--text-muted); font-size: .75rem; flex-shrink: 0; }
+.registry-version { border-top: 1px solid var(--border-color); padding-left: 2rem; font-size: .875rem; }
+.registry-version:hover, .registry-family-button:hover, .registry-version[aria-pressed="true"] { background: var(--hover-bg); }
+.registry-fingerprint, .registry-placeholder { padding: 1.25rem; }
+.registry-panel-heading { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+.registry-panel-heading > div { min-width: 0; overflow-wrap: anywhere; }
+.registry-panel-heading button { flex-shrink: 0; align-self: flex-start; }
+.registry-panel-heading h2, .registry-fingerprint h3 { font-weight: 650; }
+.registry-panel-heading p { color: var(--text-muted); font-size: .875rem; }
+.registry-panel-heading button, .registry-error button { text-decoration: underline; text-underline-offset: .2em; min-height: 44px; }
+.registry-fingerprint dl { margin-bottom: 1.5rem; }
+.registry-fingerprint dl div { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(0, 1.3fr); gap: .75rem; padding: .6rem 0; border-bottom: 1px solid var(--border-color); font-size: .875rem; }
+.registry-fingerprint dt { color: var(--text-muted); }
+.registry-fingerprint dd { overflow-wrap: anywhere; }
+.registry-error { color: var(--error); margin-bottom: 1rem; }
+@media (max-width: 767px) { .registry-layout { grid-template-columns: minmax(0, 1fr); } .registry-placeholder { display: none; } }
+@media (max-width: 767px) { .registry-has-selection .registry-list, .registry-has-selection .registry-search { display: none; } }
