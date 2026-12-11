@@ -603,3 +603,26 @@ test("a draft with an unavailable saved version requires an explicit replacement
   fireEvent.change(selector, { target: { value: modelKey(ref) } });
   expect(selector).toHaveValue(modelKey(ref));
 });
+
+
+test("a delayed catalog does not silently replace an unavailable saved version", async () => {
+  let resolveCatalog;
+  modelsAPI.getAll.mockReturnValue(new Promise((resolve) => { resolveCatalog = resolve; }));
+  const missing = { registered_name: "retired", version: "1" };
+  experimentsAPI.getAll.mockResolvedValue({ data: [{ ...experiment, results: [{ ...result, model: missing }] }] });
+  render(<Dashboard />);
+  fireEvent.click(screen.getByText("Experiments Log"));
+  fireEvent.click(await screen.findByRole("button", { name: "Open result" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open as new draft" }));
+  resolveCatalog({ data: catalog });
+  expect(await screen.findByRole("combobox", { name: "Scoring Model" })).toHaveDisplayValue("Choose a released version");
+});
+
+test("a comparison with missing probabilities does not invent a score or difference", async () => {
+  experimentsAPI.getAll.mockResolvedValue({ data: [{ ...experiment, experiment_type: "compare", results: [{ ...result, probability: null }, { ...result, model: refB }] }] });
+  render(<Dashboard />);
+  fireEvent.click(screen.getByText("Experiments Log"));
+  fireEvent.click(await screen.findByRole("button", { name: "Open result" }));
+  expect(screen.queryByText("0.0%", { exact: true })).not.toBeInTheDocument();
+  expect(screen.getByRole("dialog")).toHaveTextContent("Score difference unavailable");
+});

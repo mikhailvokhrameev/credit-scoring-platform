@@ -44,15 +44,15 @@ export const getExperimentDisplay = (exp) => {
       type: "compare",
       a: rows[0],
       b: rows[1],
-      score_diff_pp:
+      score_diff_pp: rows.every((row) => typeof row.probability === "number") ?
         Math.round(
           Math.abs(rows[0].probability - rows[1].probability) * 10000,
-        ) / 100,
+        ) / 100 : null,
     };
   return { type: "single", ...rows[0] };
 };
 
-const ScoreDiffBlock = ({ scoreDiffPp }) => (
+const ScoreDiffBlock = ({ scoreDiffPp }) => scoreDiffPp == null ? <p className="text-sm text-muted mt-4">Score difference unavailable</p> : (
   <div className="text-center mt-4">
     <p className="text-sm text-muted">Score difference</p>
     <p
@@ -107,9 +107,9 @@ const ScenarioResult = ({ result }) => {
   const baseline = result.baseline;
   return <div className="text-sm text-main my-3">
     {baseline ? <>
-      <p>Original prediction: {(baseline.probability * 100).toFixed(1)}%</p>
-      <p>Changed prediction: {(result.probability * 100).toFixed(1)}%</p>
-      <p>Change: {((result.probability - baseline.probability) * 100).toFixed(2)} percentage points</p>
+      <p>Original prediction: {baseline.probability == null ? "Unavailable" : `${(baseline.probability * 100).toFixed(1)}%`}</p>
+      <p>Changed prediction: {result.probability == null ? "Unavailable" : `${(result.probability * 100).toFixed(1)}%`}</p>
+      <p>Change: {baseline.probability == null || result.probability == null ? "Unavailable" : `${((result.probability - baseline.probability) * 100).toFixed(2)} percentage points`}</p>
     </> : <p>Original prediction was not saved for this historical result.</p>}
     <p>Decision: {result.risk_label} · Threshold: {result.threshold}</p>
   </div>;
@@ -175,7 +175,7 @@ const ExperimentResultModal = ({ exp, onClose, onRepeat, returnFocusRef }) => {
                   )}
                   <ScenarioResult result={exp.results[idx]} />
                   <p className="text-3xl font-bold text-main mt-3">
-                    {(model.probability * 100).toFixed(1)}%
+                    {model.probability == null ? "Unavailable" : `${(model.probability * 100).toFixed(1)}%`}
                   </p>
                   <span
                     className={`inline-block mt-2 px-2 py-1 rounded-full text-[10px] font-bold tracking-wider ${getRiskColor(model.risk_label)}`}
@@ -262,6 +262,7 @@ const VersionDialog = ({ children, onClose, openerRef }) => {
 
 export default function Dashboard() {
   const resultOpenerRef = useRef(null);
+  const pendingSavedModels = useRef(null);
   const profileOpenerRef = useRef(null);
   const versionOpenerRef = useRef(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -334,6 +335,15 @@ export default function Dashboard() {
       .getAll()
       .then((res) => {
         setModels(res.data.models);
+        if (pendingSavedModels.current) {
+          const [first, second] = pendingSavedModels.current;
+          const available = (key) => key && res.data.models.some((entry) => modelKey(entry.model) === key) ? key : null;
+          setSelectedModelId(available(first));
+          setSelectedModelIdB(available(second));
+          pendingSavedModels.current = null;
+          setCatalogLoaded(true);
+          return;
+        }
         if (!res.data.default || !res.data.models.length) {
           setSelectedModelId(null);
           setSelectedModelIdB(null);
@@ -545,6 +555,7 @@ export default function Dashboard() {
     const first = exp.results[0];
     const firstKey = modelKey(first.model);
     const secondKey = exp.results[1] ? modelKey(exp.results[1].model) : null;
+    if (!catalogLoaded) pendingSavedModels.current = [firstKey, secondKey];
     setSelectedExperiment(null);
     setFormData({ sk_id_curr: String(exp.sk_id_curr) });
     setSelectedModelId(models.some((entry) => modelKey(entry.model) === firstKey) ? firstKey : null);
@@ -912,7 +923,7 @@ export default function Dashboard() {
                           </span>
                           <div className="flex items-center gap-2">
                             <span className="text-main font-medium">
-                              {(m.probability * 100).toFixed(1)}%
+                              {m.probability == null ? "Unavailable" : `${(m.probability * 100).toFixed(1)}%`}
                             </span>
                             <span
                               className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${getRiskColor(m.risk_label)}`}
@@ -927,7 +938,7 @@ export default function Dashboard() {
                         <span
                           className={`font-semibold ${display.score_diff_pp < 5 ? "text-success" : display.score_diff_pp < 15 ? "text-warning" : "text-error"}`}
                         >
-                          {display.score_diff_pp} percentage points
+                          {display.score_diff_pp == null ? "Unavailable" : `${display.score_diff_pp} percentage points`}
                         </span>
                       </p>
                     </div>
