@@ -111,7 +111,9 @@ test("guest → client → what-if → prediction → comparison → shared hist
   });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto("/sandbox");
+  await page.goto("/");
+  await page.getByRole("link", { name: "Open sandbox" }).first().click();
+  await expect(page).toHaveURL(/\/sandbox$/);
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await expect(page.getByRole("note")).toContainText("historical Home Credit");
   await page.getByRole("button", { name: "Select Client" }).click();
@@ -181,9 +183,14 @@ test("guest → client → what-if → prediction → comparison → shared hist
   await page.screenshot({ path: testInfo.outputPath("comparison-zoom.png"), fullPage: true });
   await page.evaluate(() => { document.body.style.zoom = ""; });
   await page.getByRole("link", { name: "Models", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Model Registry" })).toBeVisible();
   await page.getByRole("link", { name: "Experiments", exact: true }).click();
   await expect(page.getByLabel("Explanation focus")).toHaveValue(JSON.stringify(b));
   await expect(page.getByRole("spinbutton", { name: "Loan Amount" })).toHaveValue("250");
+  await expect(page.getByRole("combobox", { name: "Owns a Car" })).toHaveValue("N");
+  await expect(page.getByRole("checkbox")).toBeChecked();
+  await expect(page.getByRole("combobox", { name: "Scoring Model" })).toHaveValue(JSON.stringify(a));
+  await expect(page.getByRole("combobox", { name: "Model B" })).toHaveValue(JSON.stringify(b));
   await page.reload();
   await page.getByRole("button", { name: "Experiments Log" }).click();
   await expect(page.getByText("credit-lgbm v17").first()).toBeVisible();
