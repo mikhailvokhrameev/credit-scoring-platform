@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 test("guest → client → what-if → prediction → comparison → shared history", async ({
   page,
-}) => {
+}, testInfo) => {
   let submitted = [];
   const a = { registered_name: "credit-lgbm", version: "17" },
     b = { registered_name: "credit-logreg", version: "3" };
@@ -173,12 +173,12 @@ test("guest → client → what-if → prediction → comparison → shared hist
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect(page.getByRole("region", { name: "Overview" })).toContainText("PD difference");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await page.screenshot({ path: `/tmp/issue16-comparison-${width}.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath(`comparison-${width}.png`), fullPage: true });
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.evaluate(() => { document.body.style.zoom = "2"; });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: "/tmp/issue16-comparison-zoom.png", fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath("comparison-zoom.png"), fullPage: true });
   await page.evaluate(() => { document.body.style.zoom = ""; });
   await page.getByRole("link", { name: "Models", exact: true }).click();
   await page.getByRole("link", { name: "Experiments", exact: true }).click();
