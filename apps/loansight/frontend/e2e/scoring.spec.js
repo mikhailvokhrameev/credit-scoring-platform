@@ -164,6 +164,26 @@ test("guest → client → what-if → prediction → comparison → shared hist
     overrides: { AMT_CREDIT: 250, DAYS_BIRTH: -14965, FLAG_OWN_CAR: "N" },
   });
   await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Overview" })).toContainText("PD difference: 0.00 percentage points");
+  await expect(page.getByRole("region", { name: "Overview" }).locator("meter")).toHaveCount(2);
+  await page.getByLabel("Explanation focus").selectOption(JSON.stringify(b));
+  await expect(page.getByRole("spinbutton", { name: "Loan Amount" })).toHaveValue("250");
+  for (const width of [1280, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(page.getByRole("region", { name: "Overview" })).toContainText("PD difference");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: `/tmp/issue16-comparison-${width}.png`, fullPage: true });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => { document.body.style.zoom = "2"; });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: "/tmp/issue16-comparison-zoom.png", fullPage: true });
+  await page.evaluate(() => { document.body.style.zoom = ""; });
+  await page.getByRole("link", { name: "Models", exact: true }).click();
+  await page.getByRole("link", { name: "Experiments", exact: true }).click();
+  await expect(page.getByLabel("Explanation focus")).toHaveValue(JSON.stringify(b));
+  await expect(page.getByRole("spinbutton", { name: "Loan Amount" })).toHaveValue("250");
   await page.reload();
   await page.getByRole("button", { name: "Experiments Log" }).click();
   await expect(page.getByText("credit-lgbm v17").first()).toBeVisible();

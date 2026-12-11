@@ -62,6 +62,34 @@ beforeEach(() => {
   );
   experimentsAPI.create.mockResolvedValue({ data: experiment });
 });
+test("an empty release explains that no models are available", async () => {
+  modelsAPI.getAll.mockResolvedValue({ data: { default: null, models: [] } });
+  render(<Dashboard />);
+  expect(await screen.findByText(/No release is available/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Get Assessment" })).toBeDisabled();
+});
+
+test("incompatible versions explain their different snapshots before a profile is selected", async () => {
+  modelsAPI.getAll.mockResolvedValue({ data: { ...catalog, models: [catalog.models[0], { ...catalog.models[1], snapshot_id: "snapshot-2" }] } });
+  render(<Dashboard />);
+  fireEvent.click(await screen.findByRole("checkbox"));
+  expect(screen.getByRole("alert")).toHaveTextContent("snapshot-1 and snapshot-2");
+  expect(screen.getByRole("button", { name: "Compare Models" })).toBeDisabled();
+});
+
+test("overview compares unrounded PDs on the same scale", async () => {
+  modelsAPI.compare.mockResolvedValue({ data: { ...experiment, experiment_type: "compare", results: [{ ...result, probability: 0.12344 }, { ...result, model: refB, probability: 0.12396 }] } });
+  render(<Dashboard />);
+  fireEvent.change(screen.getByPlaceholderText("e.g. 100042"), { target: { value: "41" } });
+  await screen.findByText("Manual Override");
+  fireEvent.click(screen.getByRole("checkbox"));
+  await waitFor(() => expect(screen.getByText("Compare Models")).toBeEnabled());
+  fireEvent.click(screen.getByText("Compare Models"));
+  fireEvent.click(await screen.findByRole("button", { name: "Close", exact: true }));
+  const overview = screen.getByRole("region", { name: "Overview" });
+  expect(overview).toHaveTextContent("PD difference: 0.05 percentage points");
+  expect(overview.querySelectorAll('meter[min="0"][max="1"]')).toHaveLength(2);
+});
 test("catalog exposes exact versions and evaluation partitions in the fingerprint", async () => {
   render(<Models />);
   fireEvent.click(await screen.findByRole("button", { name: /credit-lgbm.*version/i }));

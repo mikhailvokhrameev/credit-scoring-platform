@@ -75,3 +75,15 @@
 .versions-open { display: block; min-height: 44px; width: 100%; margin-bottom: 16px; border: 1px solid var(--control-border); text-align: left; padding: 10px 16px; }
 .playground-layout input::placeholder { color: var(--text-muted); opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .playground-layout *, .playground-scrim * { animation: none !important; transition: none !important; } }
+.pd-meter {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin: 8px 0;
+  appearance: none;
+  background: #dddcd3;
+}
+
+.pd-meter::-webkit-meter-bar { background: #dddcd3; border: 0; border-radius: 0; height: 8px; }
+.pd-meter::-webkit-meter-optimum-value { background: #102f35; }
+.pd-meter::-moz-meter-bar { background: #102f35; }

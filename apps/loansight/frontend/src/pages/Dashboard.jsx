@@ -332,6 +332,12 @@ export default function Dashboard() {
       .getAll()
       .then((res) => {
         setModels(res.data.models);
+        if (!res.data.default || !res.data.models.length) {
+          setSelectedModelId(null);
+          setSelectedModelIdB(null);
+          setCatalogLoaded(true);
+          return;
+        }
         setSelectedModelId(modelKey(res.data.default));
         const defaultEntry = res.data.models.find(
           (entry) => modelKey(entry.model) === modelKey(res.data.default),
@@ -552,6 +558,15 @@ export default function Dashboard() {
     !clientFeatures.override_fields.includes(key) ||
     (typeof value === "string" && !clientFeatures.categorical_options?.[key]?.includes(value))
   ) : [];
+  const selectedA = models.find((entry) => modelKey(entry.model) === selectedModelId);
+  const selectedB = models.find((entry) => modelKey(entry.model) === selectedModelIdB);
+  const pairError = compareMode && selectedA && selectedB
+    ? selectedModelId === selectedModelIdB
+      ? "Choose two different versions."
+      : selectedA.snapshot_id !== selectedB.snapshot_id
+        ? `These versions use different snapshots: ${selectedA.snapshot_id} and ${selectedB.snapshot_id}. Choose versions on the same snapshot.`
+        : ""
+    : "";
 
   const profileContent = <>
 <h2 id="profile-title">Applicant profile</h2>              <div className="mb-5">
@@ -690,6 +705,7 @@ export default function Dashboard() {
                       >
                         <ModelOptions models={models} />
                       </select>
+                      {pairError && <p role="alert" className="text-error text-sm mt-2 break-words">{pairError}</p>}
                     </div>
                   )}
                 </div>
@@ -772,10 +788,13 @@ export default function Dashboard() {
               <p className="font-medium">{result.model.registered_name}</p>
               <p className="text-sm">Version: {result.model.version}</p>
               <p>Predicted PD: {result.probability == null ? "Unavailable" : `${(result.probability * 100).toFixed(1)}%`}</p>
+              {lastRun.experiment.results.length === 2 && typeof result.probability === "number" && <meter className="pd-meter" min="0" max="1" value={result.probability} aria-label={`Predicted PD for ${modelLabel(result.model)} on a scale from 0 to 100 percent`} />}
               <p className="text-sm">Threshold: {result.threshold == null ? "Unavailable" : `${(result.threshold * 100).toFixed(1)}%`}</p>
               <p className="text-sm text-muted">Snapshot: {result.snapshot_id ?? "Unavailable"} · Run: {result.run_id ?? "Unavailable"} · Feature set: {result.feature_set_id ?? "Unavailable"} · Preprocessing: {result.preprocessing_id ?? "Unavailable"}</p>
             </div>
           ))}
+          {lastRun.experiment.results.length === 2 && <p className="text-xs text-muted">PD scale: 0–100%</p>}
+          {lastRun.experiment.results.length === 2 && <p className="mt-3 text-sm font-medium">PD difference: {lastRun.experiment.results.every((result) => typeof result.probability === "number") ? `${(Math.abs(lastRun.experiment.results[0].probability - lastRun.experiment.results[1].probability) * 100).toFixed(2)} percentage points` : "Unavailable"}</p>}
           {lastRun.experiment.results.length > 1 ? <label className="block text-sm mt-4">Explanation focus
             <select className="form-select mt-1" value={explanationFocus ?? ""} onChange={(event) => setExplanationFocus(event.target.value)}>
               {lastRun.experiment.results.map((result) => <option key={modelKey(result.model)} value={modelKey(result.model)}>{modelLabel(result.model)}</option>)}
