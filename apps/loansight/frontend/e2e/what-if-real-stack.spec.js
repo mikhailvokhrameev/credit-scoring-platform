@@ -27,7 +27,7 @@ test('repeat and restore what-if across exact model versions', async ({ page }) 
   await expect(page.getByText(/probability units|log.odds/i).first()).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(amount).toHaveValue(String(changed));
-  const modelSelect = page.locator('select').filter({ has: page.locator('option[value*="registered_name"]') }).first();
+  const modelSelect = page.getByRole('combobox', { name: 'Scoring Model' });
   const options = await modelSelect.locator('option').evaluateAll(nodes => nodes.map(n => n.value));
   expect(options).toHaveLength(2);
   await modelSelect.selectOption(options.find(value => value !== JSON.stringify(saved.results[0].model)));
@@ -42,7 +42,7 @@ test('repeat and restore what-if across exact model versions', async ({ page }) 
   expect(second.results[0].overrides).toEqual(saved.results[0].overrides);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('checkbox').check();
-  await page.locator('select').filter({ has: page.locator('option[value*="registered_name"]') }).nth(1).selectOption(JSON.stringify(saved.results[0].model));
+  await page.getByRole('combobox', { name: 'Model B' }).selectOption(JSON.stringify(saved.results[0].model));
   const comparisonResponse = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/compare/'));
   await page.getByRole('button', { name: 'Compare Models' }).click();
   const comparison = await comparisonResponse;
