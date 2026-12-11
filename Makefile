@@ -20,6 +20,7 @@ smoke:
 infra-up:
 	docker compose up -d --build --wait postgres mlflow
 up:
+	mkdir -p artifacts/releases
 	docker compose up -d --build --wait postgres mlflow serving backend frontend
 down:
 	docker compose down
