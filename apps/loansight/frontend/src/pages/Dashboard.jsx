@@ -288,6 +288,8 @@ export default function Dashboard() {
   const [error, setError] = useState("");
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   const [models, setModels] = useState([]);
   const [catalogLoaded, setCatalogLoaded] = useState(false);
@@ -431,12 +433,21 @@ export default function Dashboard() {
   };
 
   const confirmDeleteExperiment = async () => {
+    setDeleting(true);
+    setDeleteError("");
     try {
-      await experimentsAPI.delete(deleteTargetId);
-      setExperiments(experiments.filter((exp) => exp.id !== deleteTargetId));
+      if (deleteTargetId === null) {
+        await experimentsAPI.clearAll();
+        setExperiments([]);
+      } else {
+        await experimentsAPI.delete(deleteTargetId);
+        setExperiments((current) => current.filter((exp) => exp.id !== deleteTargetId));
+      }
       setShowDeleteModal(false);
     } catch {
-      setError("Failed to delete experiment");
+      setDeleteError(deleteTargetId === null ? "Failed to clear history. Please try again." : "Failed to delete experiment. Please try again.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -536,9 +547,9 @@ export default function Dashboard() {
     const secondKey = exp.results[1] ? modelKey(exp.results[1].model) : null;
     setSelectedExperiment(null);
     setFormData({ sk_id_curr: String(exp.sk_id_curr) });
-    setSelectedModelId(firstKey);
+    setSelectedModelId(models.some((entry) => modelKey(entry.model) === firstKey) ? firstKey : null);
     setCompareMode(Boolean(secondKey));
-    if (secondKey) setSelectedModelIdB(secondKey);
+    if (secondKey) setSelectedModelIdB(models.some((entry) => modelKey(entry.model) === secondKey) ? secondKey : null);
     setDraftSnapshot(first.snapshot_id);
     const numeric = {}, categorical = {};
     Object.entries(first.overrides || {}).forEach(([key, value]) => {
@@ -664,6 +675,7 @@ export default function Dashboard() {
                     onChange={(e) => setSelectedModelId(e.target.value)}
                     disabled={loading}
                   >
+                    <option value="" disabled>Choose a released version</option>
                     <ModelOptions models={models.filter((entry) => modelKey(entry.model) === selectedModelId || modelLabel(entry.model).toLowerCase().includes(modelSearch.toLowerCase()))} />
                   </select>
                   {selectedModelId && <p className="text-xs text-muted mt-2 break-all">Selected: {JSON.parse(selectedModelId).registered_name} · Version: {JSON.parse(selectedModelId).version}</p>}
@@ -671,7 +683,7 @@ export default function Dashboard() {
                 </div>
               )}
 
-              {models.length >= 2 && (
+              {(models.length >= 2 || compareMode) && (
                 <div className="mb-5">
                   <label className="flex items-center gap-2 cursor-pointer select-none">
                     <input
@@ -703,6 +715,7 @@ export default function Dashboard() {
                         onChange={(e) => setSelectedModelIdB(e.target.value)}
                         disabled={loading}
                       >
+                        <option value="" disabled>Choose a released version</option>
                         <ModelOptions models={models} />
                       </select>
                       {pairError && <p role="alert" className="text-error text-sm mt-2 break-words">{pairError}</p>}
@@ -848,17 +861,15 @@ export default function Dashboard() {
 
       {activeTab === "history" && (
         <div>
+          {!loading && !error && experiments.length === 0 && <p className="text-sm text-muted">No saved experiments yet. Run an assessment to see it here.</p>}
+          {loading && <p role="status" className="text-sm text-muted">Loading experiments...</p>}
           {experiments.length > 0 && (
             <div className="flex justify-end mb-4">
               <button
-                onClick={async () => {
-                  if (!window.confirm("Delete all experiments?")) return;
-                  try {
-                    await experimentsAPI.clearAll();
-                    setExperiments([]);
-                  } catch {
-                    setError("Failed to clear history");
-                  }
+                onClick={() => {
+                  setDeleteTargetId(null);
+                  setDeleteError("");
+                  setShowDeleteModal(true);
                 }}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-error border border-error rounded-sm hover:bg-error-bg transition-colors"
               >
@@ -966,6 +977,7 @@ export default function Dashboard() {
                       onClick={(e) => {
                         e.stopPropagation();
                         setDeleteTargetId(exp.id);
+                        setDeleteError("");
                         setShowDeleteModal(true);
                       }}
                       className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold text-error hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
@@ -1005,9 +1017,11 @@ export default function Dashboard() {
       {showDeleteModal && (
         <ConfirmModal
           fallbackFocus={focusDraftOrHistory}
-          message="This assessment history will be permanently removed."
+          message={deleteTargetId === null ? "All experiment history will be permanently removed." : "This experiment will be permanently removed."}
+          error={deleteError}
+          pending={deleting}
           onConfirm={confirmDeleteExperiment}
-          onCancel={() => setShowDeleteModal(false)}
+          onCancel={() => { if (!deleting) setShowDeleteModal(false); }}
         />
       )}
     </div>

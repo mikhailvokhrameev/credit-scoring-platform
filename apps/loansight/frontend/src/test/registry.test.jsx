@@ -9,7 +9,7 @@ import { modelsAPI, clientsAPI, experimentsAPI } from "../api";
 vi.mock("../api", () => ({
   modelsAPI: { getAll: vi.fn(), compare: vi.fn() },
   clientsAPI: { getFeatures: vi.fn(), getPresets: vi.fn() },
-  experimentsAPI: { create: vi.fn(), getAll: vi.fn() },
+  experimentsAPI: { create: vi.fn(), getAll: vi.fn(), delete: vi.fn(), clearAll: vi.fn() },
 }));
 const ref = { registered_name: "credit-lgbm", version: "17" };
 const refB = { registered_name: "credit-logreg", version: "3" };
@@ -554,4 +554,52 @@ test("waterfall exposes full contribution values in text when the output scale i
   fireEvent.click(screen.getByText("Explanation values"));
   expect(screen.getByText("VERY_LONG_FEATURE_NAME_REQUIRING_FULL_DISPLAY: -0.123456")).toBeInTheDocument();
   expect(screen.getByText("2 other features: +0.02")).toBeInTheDocument();
+});
+
+
+test("history deletion can be cancelled and a failed deletion can be retried", async () => {
+  experimentsAPI.getAll.mockResolvedValue({ data: [experiment] });
+  experimentsAPI.delete.mockRejectedValueOnce(new Error("unavailable")).mockResolvedValueOnce({});
+  render(<Dashboard />);
+  fireEvent.click(screen.getByText("Experiments Log"));
+  fireEvent.click(await screen.findByRole("button", { name: /^delete$/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(experimentsAPI.delete).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /^delete$/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Failed to delete experiment");
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(experimentsAPI.delete).toHaveBeenCalledTimes(2);
+});
+
+test("clearing history requires confirmation and reports errors in the dialog", async () => {
+  experimentsAPI.getAll.mockResolvedValue({ data: [experiment] });
+  experimentsAPI.clearAll.mockRejectedValueOnce(new Error("unavailable")).mockResolvedValueOnce({});
+  render(<Dashboard />);
+  fireEvent.click(screen.getByText("Experiments Log"));
+  fireEvent.click(await screen.findByRole("button", { name: /delete all/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(experimentsAPI.clearAll).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /delete all/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Failed to clear history");
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(experimentsAPI.clearAll).toHaveBeenCalledTimes(2);
+});
+
+
+test("a draft with an unavailable saved version requires an explicit replacement", async () => {
+  const missing = { registered_name: "retired", version: "1" };
+  experimentsAPI.getAll.mockResolvedValue({ data: [{ ...experiment, results: [{ ...result, model: missing }] }] });
+  render(<Dashboard />);
+  fireEvent.click(screen.getByText("Experiments Log"));
+  fireEvent.click(await screen.findByRole("button", { name: "Open result" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open as new draft" }));
+  const selector = screen.getByRole("combobox", { name: "Scoring Model" });
+  expect(selector).toHaveDisplayValue("Choose a released version");
+  expect(screen.getByRole("button", { name: "Get Assessment" })).toBeDisabled();
+  fireEvent.change(selector, { target: { value: modelKey(ref) } });
+  expect(selector).toHaveValue(modelKey(ref));
 });

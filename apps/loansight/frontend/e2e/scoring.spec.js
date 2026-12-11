@@ -208,7 +208,7 @@ test("guest → client → what-if → prediction → comparison → shared hist
   const deleteButton = page.getByRole("button", { name: "delete", exact: true }).first();
   await deleteButton.click();
   const confirmation = page.getByRole("dialog", { name: "Are you sure?" });
-  await expect(confirmation).toHaveAccessibleDescription("This assessment history will be permanently removed.");
+  await expect(confirmation).toHaveAccessibleDescription("This experiment will be permanently removed.");
   await page.keyboard.press("Escape");
   await expect(confirmation).toBeHidden();
   await expect(deleteButton).toBeFocused();
