@@ -136,6 +136,20 @@
             "title": "Days Unit",
             "type": "string"
           },
+          "derived_features": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Derived Features",
+            "type": "object"
+          },
           "missing_policy": {
             "title": "Missing Policy",
             "type": "string"
@@ -146,6 +160,23 @@
           "money_unit": {
             "title": "Money Unit",
             "type": "string"
+          },
+          "numeric_ranges": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "title": "Numeric Ranges",
+            "type": "object"
           },
           "override_fields": {
             "items": {
@@ -167,6 +198,8 @@
           "money_unit",
           "override_fields",
           "categorical_options",
+          "numeric_ranges",
+          "derived_features",
           "missing_policy",
           "days_unit"
         ],

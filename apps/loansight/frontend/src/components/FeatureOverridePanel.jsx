@@ -236,11 +236,7 @@ export default function FeatureOverridePanel({
                   </option>
                 ))}
               </select>
-              {changed && (
-                <p className="text-xs text-muted">
-                  Original: {getCategoricalOriginalDisplay(key)}
-                </p>
-              )}
+              <p className="text-xs text-muted break-words">Original: {getCategoricalOriginalDisplay(key)}</p>
             </div>
           );
         })}
@@ -256,6 +252,9 @@ export default function FeatureOverridePanel({
           ({ key, label, description, descriptionTemplate, isYears }) => {
             const changed = isNumericChanged(key);
             const displayVal = getNumericDisplayValue(key, isYears);
+            const range = features.numeric_ranges?.[key];
+            const min = isYears ? (range?.max == null ? undefined : -range.max / 365) : range?.min ?? undefined;
+            const max = isYears ? (range?.min == null ? undefined : -range.min / 365) : range?.max ?? undefined;
             const desc = descriptionTemplate
               ? descriptionTemplate(moneyUnit)
               : description;
@@ -276,21 +275,24 @@ export default function FeatureOverridePanel({
                   value={displayVal}
                   placeholder={displayVal === "" ? "No data" : undefined}
                   step="any"
-                  min={isYears ? 0 : undefined}
+                  min={min}
+                  max={max}
                   onChange={(e) =>
                     handleNumericChange(key, e.target.value, isYears)
                   }
                 />
-                {changed && (
-                  <p className="text-xs text-muted">
-                    Original: {getNumericOriginalDisplay(key, isYears)}
-                  </p>
-                )}
+                {range && (min != null || max != null) && <p className="text-xs text-muted">Allowed: {min != null ? `minimum ${min}` : ""}{min != null && max != null ? ", " : ""}{max != null ? `maximum ${max}` : ""}{isYears ? " years" : ""}</p>}
+                <p className="text-xs text-muted break-words">Original: {getNumericOriginalDisplay(key, isYears)}</p>
               </div>
             );
           },
         )}
       </div>
+      {Object.keys(features.derived_features || {}).length > 0 && <section className="mt-5" aria-label="Derived features">
+        <h3 className="text-sm font-semibold text-main">Derived features</h3>
+        <p className="text-xs text-muted mb-3">Original values from the selected version's preprocessing. The modified prediction uses recalculated features.</p>
+        <dl className="text-sm break-words">{Object.entries(features.derived_features).map(([name, value]) => <div key={name} className="mb-2"><dt className="font-medium">{name}</dt><dd>{value == null ? "No data" : value}</dd></div>)}</dl>
+      </section>}
     </div>
   );
 }

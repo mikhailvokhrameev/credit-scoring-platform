@@ -627,3 +627,38 @@ test("a comparison with missing probabilities does not invent a score or differe
   expect(screen.queryByText("0.0%", { exact: true })).not.toBeInTheDocument();
   expect(screen.getByRole("dialog")).toHaveTextContent("Score difference unavailable");
 });
+
+test("what-if compares the saved baseline and modified PD on a shared scale", async () => {
+  experimentsAPI.create.mockResolvedValue({ data: { ...experiment, results: [{ ...result, probability: 0.1234, baseline: { probability: 0.2 } }] } });
+  render(<Dashboard />);
+  fireEvent.change(screen.getByPlaceholderText("e.g. 100042"), { target: { value: "41" } });
+  await screen.findByText("Manual Override");
+  fireEvent.click(screen.getByText("Get Assessment"));
+  fireEvent.click(await screen.findByRole("button", { name: "Close", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "What-if" }));
+  const view = screen.getByRole("region", { name: "Overview" });
+  expect(view).toHaveTextContent("-7.66 percentage points");
+  expect(view.querySelectorAll('meter[min="0"][max="1"]')).toHaveLength(2);
+});
+
+test("profile exposes server ranges and derived values without allowing edits", () => {
+  render(<FeatureOverridePanel features={{
+    numeric_features: { DAYS_BIRTH: -14600, AMT_CREDIT: 100 }, categorical_features: {},
+    override_fields: ["DAYS_BIRTH", "AMT_CREDIT"], categorical_options: {},
+    numeric_ranges: { DAYS_BIRTH: { min: null, max: 0 }, AMT_CREDIT: { min: null, max: null } },
+    derived_features: { CREDIT_INCOME_RATIO: 0.5 },
+  }} onChange={() => {}} />);
+  expect(screen.getByRole("spinbutton", { name: "Age (years)" })).toHaveAttribute("min", "0");
+  expect(screen.getByRole("spinbutton", { name: "Loan Amount" })).not.toHaveAttribute("min");
+  expect(screen.getByRole("region", { name: "Derived features" })).toHaveTextContent("CREDIT_INCOME_RATIO0.5");
+});
+
+test("what-if leaves the change unavailable when the saved baseline is missing", async () => {
+  render(<Dashboard />);
+  fireEvent.change(screen.getByPlaceholderText("e.g. 100042"), { target: { value: "41" } });
+  await screen.findByText("Manual Override");
+  fireEvent.click(screen.getByText("Get Assessment"));
+  fireEvent.click(await screen.findByRole("button", { name: "Close", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "What-if" }));
+  expect(screen.getByRole("region", { name: "Overview" })).toHaveTextContent("Change: Unavailable");
+});

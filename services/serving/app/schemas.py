@@ -119,5 +119,7 @@ class ClientResponse(ClientSummary):
     money_unit: str
     override_fields: list[str]
     categorical_options: dict[str, list[str]]
+    numeric_ranges: dict[str, dict[str, float | None]]
+    derived_features: dict[str, float | None]
     missing_policy: str
     days_unit: str

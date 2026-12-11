@@ -397,6 +397,12 @@ def test_ui_runtime_metadata(registry):
         row = client.get('/v1/clients/41').json()
         assert row['categorical_options']['FLAG_OWN_CAR'] == ['N', 'Y']
         assert set(row['categorical_options']) <= set(row['override_fields'])
+        assert row['numeric_ranges']['DAYS_BIRTH'] == {'min': None, 'max': 0}
+        assert row['numeric_ranges']['AMT_CREDIT'] == {'min': None, 'max': None}
+        assert row['derived_features']['DAYS_EMPLOYED_ANOM'] == 0
+        assert row['derived_features']['CREDIT_INCOME_RATIO'] == pytest.approx(
+            row['application']['AMT_CREDIT'] / row['application']['AMT_INCOME_TOTAL']
+        )
 
 
 def test_exact_client_metadata_with_shared_snapshot_different_vocabularies(registry):

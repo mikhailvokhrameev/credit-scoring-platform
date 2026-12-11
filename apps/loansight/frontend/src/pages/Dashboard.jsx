@@ -111,7 +111,7 @@ const ScenarioResult = ({ result }) => {
       <p>Original prediction: {baseline.probability == null ? "Unavailable" : `${(baseline.probability * 100).toFixed(1)}%`}</p>
       <p>Changed prediction: {result.probability == null ? "Unavailable" : `${(result.probability * 100).toFixed(1)}%`}</p>
       <p>Change: {baseline.probability == null || result.probability == null ? "Unavailable" : `${((result.probability - baseline.probability) * 100).toFixed(2)} percentage points`}</p>
-    </> : <p>Original prediction was not saved for this historical result.</p>}
+    </> : <><p>Original prediction was not saved for this historical result.</p><p>Change: Unavailable</p></>}
     <p>Decision: {result.risk_label} · Threshold: {result.threshold}</p>
   </div>;
 };
@@ -810,6 +810,7 @@ export default function Dashboard() {
           <div className="result-views" aria-label="Result views">
             <button type="button" aria-pressed={resultView === "overview"} onClick={() => setResultView("overview")}>Overview</button>
             <button type="button" aria-pressed={resultView === "explain"} onClick={() => setResultView("explain")}>Explain</button>
+            <button type="button" aria-pressed={resultView === "what-if"} onClick={() => setResultView("what-if")}>What-if</button>
           </div>
           <p className="text-sm text-muted">{lastRun.revision === draftRef.current.revision && draftRef.current.key === draftKey ? "Current run" : "Previous run · the draft has changed"} · Profile {lastRun.experiment.sk_id_curr}</p>
           {resultView === "overview" && <>{lastRun.experiment.results.map((result) => (
@@ -836,6 +837,19 @@ export default function Dashboard() {
             return <><RiskLens result={focused} />{explanation && <ShapWaterfallChart shapValues={explanation} loading={false} />}</>;
           })()}
           </>}
+          {resultView === "what-if" && <div className="mt-4">
+            <h3 className="font-semibold">Scenario comparison</h3>
+            <p className="text-sm text-muted">Server predictions for the same version and snapshot. PD scale: 0–100%.</p>
+            {lastRun.experiment.results.map((result) => <div key={modelKey(result.model)} className="mt-4 break-words">
+              <p className="font-medium">{modelLabel(result.model)}</p>
+              {[["Baseline", result.baseline?.probability], ["Modified", result.probability]].map(([label, probability]) => <div key={label} className="mt-2">
+                <p>{label}: {probability == null ? "Unavailable" : `${(probability * 100).toFixed(1)}%`}</p>
+                {probability != null && <meter className="pd-meter" min="0" max="1" value={probability} aria-label={`${label} PD for ${modelLabel(result.model)} on a scale from 0 to 100 percent`} />}
+              </div>)}
+              <p className="text-sm mt-2">Change: {result.baseline?.probability == null || result.probability == null ? "Unavailable" : `${((result.probability - result.baseline.probability) * 100).toFixed(2)} percentage points`}</p>
+              {!result.baseline && <p className="text-sm text-muted">Baseline was not saved for this result.</p>}
+            </div>)}
+          </div>}
           <button type="button" className="profile-choose" onClick={(event) => { resultOpenerRef.current = event.currentTarget; setSelectedExperiment(lastRun.experiment); }}>Open result details</button>
         </section>
       ) : <section className="playground-empty" aria-label="Overview"><h2>Overview</h2><p>Select a profile and run a version to see its predicted PD and provenance.</p></section>}

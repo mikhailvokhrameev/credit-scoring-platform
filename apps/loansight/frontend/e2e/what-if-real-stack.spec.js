@@ -26,9 +26,16 @@ test('repeat and restore what-if across exact model versions', async ({ page }) 
   await expect(page.getByText('Changed prediction:', { exact: false })).toBeVisible();
   await expect(page.getByText(/probability units|log.odds/i).first()).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Derived features' })).toBeVisible();
+  await page.getByRole('button', { name: 'What-if' }).click();
+  const comparisonView = page.getByRole('region', { name: 'Overview' });
+  const delta = ((saved.results[0].probability - saved.results[0].baseline.probability) * 100).toFixed(2);
+  await expect(comparisonView).toContainText(`Change: ${delta} percentage points`);
+  await expect(comparisonView.getByRole('meter')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
   await expect(amount).toHaveValue(String(changed));
   const modelSelect = page.getByRole('combobox', { name: 'Scoring Model' });
-  const options = await modelSelect.locator('option').evaluateAll(nodes => nodes.map(n => n.value));
+  const options = await modelSelect.locator('option:enabled').evaluateAll(nodes => nodes.map(n => n.value));
   expect(options).toHaveLength(2);
   await modelSelect.selectOption(options.find(value => value !== JSON.stringify(saved.results[0].model)));
   await expect(amount).toHaveValue(String(changed));

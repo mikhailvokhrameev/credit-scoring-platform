@@ -226,7 +226,16 @@ def create_app(registry=None, manifest_path=None, poll_seconds=None):
         frame = view.application.loc[view.application.SK_ID_CURR == client_id]
         if frame.empty:
             raise HTTPException(404, "Client does not exist in snapshot")
+        from src.features.application import build_application_features
         from src.features.scenarios import CATEGORY_FIELDS, NUMERIC_FIELDS
+
+        builder = view.bundle.builder
+        application = frame[builder.application_columns]
+        prepared = builder.app_preprocessor.transform_categorical(
+            builder.app_preprocessor.fix_anomalies(application)
+        )
+        engineered = build_application_features(prepared)
+        derived_columns = sorted((set(engineered.columns) - set(application.columns)) & set(builder.output_columns))
 
         return {
             "client_id": client_id,
@@ -239,6 +248,11 @@ def create_app(registry=None, manifest_path=None, poll_seconds=None):
                 key: sorted(view.bundle.builder.app_preprocessor.category_mappings.get(key, {}))
                 for key in sorted(CATEGORY_FIELDS & set(frame))
             },
+            "numeric_ranges": {
+                key: {"min": None, "max": 0 if key.startswith("DAYS_") else None}
+                for key in sorted(NUMERIC_FIELDS & set(frame))
+            },
+            "derived_features": clean(engineered[derived_columns])[0] if derived_columns else {},
             "missing_policy": "Absent overrides preserve values; explicit null sets missing",
             "days_unit": "nonpositive raw days; UI years must be converted before submission",
         }
