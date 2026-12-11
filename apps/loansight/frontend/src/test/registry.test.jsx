@@ -457,6 +457,6 @@ test("search results let a family collapse and reopen with matching state", asyn
   expect(family).toHaveAttribute("aria-expanded", "false");
   expect(family).toHaveTextContent("+");
   expect(screen.queryByRole("button", { name: /credit-lgbm v17/i })).toBeNull();
-  fireEvent.click(family);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "credit-lgbm" } });
   expect(screen.getByRole("button", { name: /credit-lgbm v17/i })).toBeInTheDocument();
 });

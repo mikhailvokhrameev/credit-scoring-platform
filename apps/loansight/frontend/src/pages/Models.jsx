@@ -10,7 +10,7 @@ function Fingerprint({ entry, release, onClose, closeRef }) {
     <div className="registry-panel-heading"><div><h2>Fingerprint</h2><p>{modelLabel(entry.model)}</p></div><button ref={closeRef} type="button" onClick={onClose}>Close</button></div>
     <dl>{[["Release", release], ["Registered name", entry.model.registered_name], ["Version", entry.model.version], ["Status at release", entry.status_at_release], ["Algorithm", entry.algorithm], ["Run", entry.run_id], ["Snapshot", entry.snapshot_id], ["Feature set", entry.feature_set_id], ["Trained", entry.trained_at]].map(([label, item]) => <div key={label}><dt>{label}</dt><dd>{value(item)}</dd></div>)}</dl>
     <h3>Evaluation metrics</h3>
-    {metrics.length ? <dl>{metrics.map(([name, metric]) => <div key={name}><dt>{name}</dt><dd>{typeof metric === "number" && Number.isFinite(metric) ? metric.toFixed(4) : "Unavailable"}</dd></div>)}</dl> : <p>Unavailable</p>}
+    {metrics.length ? <dl className="registry-metrics">{metrics.map(([name, metric]) => <div key={name}><dt>{name}</dt><dd>{typeof metric === "number" && Number.isFinite(metric) ? metric.toFixed(4) : "Unavailable"}</dd></div>)}</dl> : <p>Unavailable</p>}
   </aside>;
 }
 
@@ -44,10 +44,10 @@ export default function Models() {
   return <div className={`registry${selected ? " registry-has-selection" : ""}`}>
     <header className="registry-header"><h1>Model Registry</h1><p>Find an exact version in the active release and inspect its provenance.</p></header>
     {error && <div role="alert" className="registry-error">{error} <button type="button" onClick={() => { setError(""); setAttempt((n) => n + 1); }}>Retry</button></div>}
-    {!catalog && !error && <p role="status">Loading models…</p>}
+    {!catalog && !error && <div className="registry-loading" role="status">Loading models…</div>}
     {catalog && <><p className="registry-release">Active release: <strong>{value(catalog.release_id)}</strong> · Status describes inclusion in this release.</p>
       {catalog.models.length === 0 ? <p role="status">No model versions are available in this release.</p> : <>
-        <label className="registry-search">Search families and versions<input className="form-input" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Registered name or version" /></label>
+        <label className="registry-search">Search families and versions<input className="form-input" type="search" value={query} onChange={(event) => { setQuery(event.target.value); setOpen({}); }} placeholder="Registered name or version" /></label>
         <div className="registry-layout"><section aria-label="Model families" className="registry-list">
           {groups.length === 0 && <p role="status">No versions match your search.</p>}
           {groups.map(([name, entries]) => <div className="registry-family" key={name}><button type="button" className="registry-family-button" aria-expanded={Boolean(open[name] ?? Boolean(query.trim()))} onClick={() => setOpen((prev) => ({ ...prev, [name]: !(prev[name] ?? Boolean(query.trim())) }))}><span>{name}</span><span>{entries.length} {entries.length === 1 ? "version" : "versions"} {(open[name] ?? Boolean(query.trim())) ? "−" : "+"}</span></button>

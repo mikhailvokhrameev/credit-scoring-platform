@@ -31,7 +31,7 @@
 .registry-family-button, .registry-version { display: flex; width: 100%; min-height: 48px; align-items: center; justify-content: space-between; gap: 1rem; text-align: left; padding: .75rem 1rem; overflow-wrap: anywhere; }
 .registry-family-button { font-weight: 600; }
 .registry-family-button span:first-child, .registry-version span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.registry-family-button span:last-child, .registry-version span:last-child { color: var(--text-muted); font-size: .75rem; flex-shrink: 0; }
+.registry-family-button span:last-child, .registry-version span:last-child { color: var(--text-muted); font-size: .8125rem; flex-shrink: 0; }
 .registry-version { border-top: 1px solid var(--border-color); padding-left: 2rem; font-size: .875rem; }
 .registry-version:hover, .registry-family-button:hover, .registry-version[aria-pressed="true"] { background: var(--hover-bg); }
 .registry-fingerprint, .registry-placeholder { padding: 1.25rem; }
@@ -43,8 +43,10 @@
 .registry-panel-heading button, .registry-error button { text-decoration: underline; text-underline-offset: .2em; min-height: 44px; }
 .registry-fingerprint dl { margin-bottom: 1.5rem; }
 .registry-fingerprint dl div { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(0, 1.3fr); gap: .75rem; padding: .6rem 0; border-bottom: 1px solid var(--border-color); font-size: .875rem; }
-.registry-fingerprint dt { color: var(--text-muted); }
+.registry-fingerprint dt { color: var(--text-muted); overflow-wrap: anywhere; min-width: 0; }
 .registry-fingerprint dd { overflow-wrap: anywhere; }
+.registry-metrics dd { text-align: right; font-variant-numeric: tabular-nums; }
+.registry-loading { min-height: 16rem; padding: 1.25rem; border: 1px solid var(--border-color); background: var(--card-bg); }
 .registry-error { color: var(--error); margin-bottom: 1rem; }
 @media (max-width: 767px) { .registry-layout { grid-template-columns: minmax(0, 1fr); } .registry-placeholder { display: none; } }
 @media (max-width: 767px) { .registry-has-selection .registry-list, .registry-has-selection .registry-search { display: none; } }
