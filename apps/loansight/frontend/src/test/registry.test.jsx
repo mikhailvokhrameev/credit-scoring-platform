@@ -176,10 +176,10 @@ test("explains when a second model or a compatible pair is unavailable", async (
   expect(await screen.findByText(/no compatible pair/i)).toBeInTheDocument();
 });
 
-test("explains when no release is available", async () => {
+test("explains when the catalog cannot be reached", async () => {
   modelsAPI.getAll.mockRejectedValueOnce({ response: { status: 503 } });
   render(<Dashboard />);
-  expect(await screen.findByText(/no release is available/i)).toBeInTheDocument();
+  expect(await screen.findByText(/catalog could not be reached/i)).toBeInTheDocument();
 });
 
 test("selecting another exact version loads its snapshot and submits that version", async () => {
@@ -459,4 +459,62 @@ test("search results let a family collapse and reopen with matching state", asyn
   expect(screen.queryByRole("button", { name: /credit-lgbm v17/i })).toBeNull();
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "credit-lgbm" } });
   expect(screen.getByRole("button", { name: /credit-lgbm v17/i })).toBeInTheDocument();
+});
+
+test("a delayed assessment remains a previous result when the draft changes", async () => {
+  let resolveAssessment;
+  experimentsAPI.create.mockReturnValue(new Promise((resolve) => { resolveAssessment = resolve; }));
+  render(<Dashboard />);
+  fireEvent.change(screen.getByPlaceholderText("e.g. 100042"), { target: { value: "41" } });
+  await screen.findByText("Manual Override");
+  fireEvent.click(screen.getByText("Get Assessment"));
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Experimental threshold" }), { target: { value: "0.3" } });
+  resolveAssessment({ data: experiment });
+  expect(await screen.findByText(/previous run/i)).toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Assessment Result" })).toBeNull();
+});
+
+
+test("returning to old draft values does not make an in-flight result current", async () => {
+  let resolveAssessment;
+  experimentsAPI.create.mockReturnValue(new Promise((resolve) => { resolveAssessment = resolve; }));
+  render(<Dashboard />);
+  fireEvent.change(screen.getByPlaceholderText("e.g. 100042"), { target: { value: "41" } });
+  await screen.findByText("Manual Override");
+  fireEvent.click(screen.getByText("Get Assessment"));
+  const threshold = screen.getByRole("spinbutton", { name: "Experimental threshold" });
+  fireEvent.change(threshold, { target: { value: "0.3" } });
+  fireEvent.change(threshold, { target: { value: "" } });
+  resolveAssessment({ data: experiment });
+  expect(await screen.findByText(/previous run/i)).toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Assessment Result" })).toBeNull();
+});
+
+test("a failed assessment keeps the draft and can be retried", async () => {
+  experimentsAPI.create.mockRejectedValueOnce({ response: { data: { detail: "Serving unavailable" } } }).mockResolvedValueOnce({ data: experiment });
+  render(<Dashboard />);
+  fireEvent.change(screen.getByPlaceholderText("e.g. 100042"), { target: { value: "41" } });
+  fireEvent.click(await screen.findByText("Manual Override"));
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Loan Amount" }), { target: { value: "250" } });
+  fireEvent.click(screen.getByText("Get Assessment"));
+  expect(await screen.findByText("Serving unavailable")).toBeInTheDocument();
+  expect(screen.getByRole("spinbutton", { name: "Loan Amount" })).toHaveValue(250);
+  fireEvent.click(screen.getByText("Get Assessment"));
+  expect(await screen.findByRole("dialog", { name: "Assessment Result" })).toBeInTheDocument();
+  expect(experimentsAPI.create).toHaveBeenLastCalledWith(expect.objectContaining({ overrides: { AMT_CREDIT: 250 } }));
+});
+
+test("comparison lets the user choose the explanation focus without changing the draft", async () => {
+  modelsAPI.compare.mockResolvedValue({ data: { ...experiment, experiment_type: "compare", results: [result, { ...result, model: refB }] } });
+  render(<Dashboard />);
+  fireEvent.change(screen.getByPlaceholderText("e.g. 100042"), { target: { value: "41" } });
+  await screen.findByText("Manual Override");
+  fireEvent.click(screen.getByRole("checkbox", { name: /comparison mode/i }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Compare Models" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Compare Models" }));
+  await screen.findByRole("dialog", { name: "Model Comparison" });
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "Explanation focus" }), { target: { value: modelKey(refB) } });
+  expect(screen.getByText(/Explanation unavailable/i)).toBeInTheDocument();
+  expect(screen.getByText(/Current run/)).toBeInTheDocument();
 });

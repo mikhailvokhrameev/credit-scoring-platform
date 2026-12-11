@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import {
   modelKey,
   modelLabel,
@@ -91,12 +91,17 @@ const ModelBadge = ({ name }) => (
   </span>
 );
 
-const ModelOptions = ({ models }) =>
-  models.map((m) => (
-    <option key={modelKey(m.model)} value={modelKey(m.model)}>
-      {modelLabel(m.model)} ({m.algorithm || "model"})
-    </option>
-  ));
+const ModelOptions = ({ models }) => {
+  const families = models.reduce((groups, entry) => {
+    const name = entry.model.registered_name;
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(entry);
+    return groups;
+  }, new Map());
+  return [...families].map(([family, versions]) => <optgroup key={family} label={family}>
+    {versions.map((entry) => <option key={modelKey(entry.model)} value={modelKey(entry.model)}>{modelLabel(entry.model)} ({entry.algorithm || "model"})</option>)}
+  </optgroup>);
+};
 
 const ScenarioResult = ({ result }) => {
   const baseline = result.baseline;
@@ -245,8 +250,38 @@ const ExperimentResultModal = ({ exp, onClose, onRepeat, returnFocusRef }) => {
   );
 };
 
+const ProfileDialog = ({ children, onClose, openerRef }) => {
+  const dialogRef = useDialogFocus(onClose, openerRef, focusDraftOrHistory);
+  return <div className="playground-scrim" onClick={onClose}><aside className="playground-profile playground-profile-dialog" role="dialog" aria-modal="true" aria-labelledby="profile-title" tabIndex={-1} ref={dialogRef} onClick={(event) => event.stopPropagation()}><button type="button" className="playground-close" onClick={onClose}>Close profile</button>{children}</aside></div>;
+};
+
+const VersionDialog = ({ children, onClose, openerRef }) => {
+  const dialogRef = useDialogFocus(onClose, openerRef, focusDraftOrHistory);
+  return <div className="playground-scrim" onClick={onClose}><section className="playground-profile playground-profile-dialog" role="dialog" aria-modal="true" aria-labelledby="versions-title" tabIndex={-1} ref={dialogRef} onClick={(event) => event.stopPropagation()}><button type="button" className="playground-close" onClick={onClose}>Close versions</button>{children}</section></div>;
+};
+
 export default function Dashboard() {
   const resultOpenerRef = useRef(null);
+  const profileOpenerRef = useRef(null);
+  const versionOpenerRef = useRef(null);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [mobileScreen, setMobileScreen] = useState(() => Boolean(window.matchMedia && window.matchMedia("(max-width: 767px)").matches));
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const query = window.matchMedia("(max-width: 767px)");
+    const change = () => { setMobileScreen(query.matches); if (!query.matches) setVersionsOpen(false); };
+    query.addEventListener("change", change);
+    return () => query.removeEventListener("change", change);
+  }, []);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [wideScreen, setWideScreen] = useState(() => !window.matchMedia || window.matchMedia("(min-width: 1024px)").matches);
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const query = window.matchMedia("(min-width: 1024px)");
+    const change = () => { setWideScreen(query.matches); if (query.matches) setProfileOpen(false); };
+    query.addEventListener("change", change);
+    return () => query.removeEventListener("change", change);
+  }, []);
   const [activeTab, setActiveTab] = useState("new-assessment");
   const [experiments, setExperiments] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -256,6 +291,10 @@ export default function Dashboard() {
 
   const [models, setModels] = useState([]);
   const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const [catalogFailed, setCatalogFailed] = useState(false);
+  const [featureAttempt, setFeatureAttempt] = useState(0);
+  const [modelSearch, setModelSearch] = useState("");
   const [selectedModelId, setSelectedModelId] = useState(null);
   const [compareMode, setCompareMode] = useState(false);
   const [selectedModelIdB, setSelectedModelIdB] = useState(null);
@@ -271,6 +310,16 @@ export default function Dashboard() {
   const [draftSnapshot, setDraftSnapshot] = useState(null);
   const [featuresLoading, setFeaturesLoading] = useState(false);
   const [featuresError, setFeaturesError] = useState("");
+  const [lastRun, setLastRun] = useState(null);
+  const [explanationFocus, setExplanationFocus] = useState(null);
+  const invalidThreshold = threshold !== "" && (!Number.isFinite(Number(threshold)) || Number(threshold) < 0 || Number(threshold) > 1);
+  const draftKey = JSON.stringify({ client: formData.sk_id_curr, selectedModelId, selectedModelIdB: compareMode ? selectedModelIdB : null, compareMode, assessmentMode, numericOverrides, categoricalOverrides, threshold, draftSnapshot });
+  const draftRef = useRef({ key: draftKey, revision: 0 });
+  useLayoutEffect(() => {
+    if (draftRef.current.key !== draftKey) {
+      draftRef.current = { key: draftKey, revision: draftRef.current.revision + 1 };
+    }
+  }, [draftKey]);
 
   const resetOverrides = () => {
     setNumericOverrides({});
@@ -298,10 +347,11 @@ export default function Dashboard() {
         if (other || fallback) setSelectedModelIdB(modelKey((other || fallback).model));
         setCatalogLoaded(true);
       })
-      .catch((err) =>
-        setError(`No release is available or the model catalog could not be reached. ${errorMessage(err, "")}`),
-      );
-  }, []);
+      .catch((err) => {
+        setCatalogFailed(true);
+        setError(`The model catalog could not be reached. ${errorMessage(err, "")}`);
+      });
+  }, [catalogAttempt]);
 
   useEffect(() => {
     if (activeTab === "history") loadExperiments();
@@ -336,9 +386,11 @@ export default function Dashboard() {
   const handleSubmitAssessment = async (e) => {
     e.preventDefault();
     resultOpenerRef.current = e.nativeEvent.submitter || document.activeElement;
+    const submittedRevision = draftRef.current.revision;
     setLoading(true);
     setError("");
     try {
+      if (invalidThreshold) throw new Error("Experimental threshold must be between 0 and 1.");
       if (!clientFeatures || featuresLoading || !selectedModelId)
         throw new Error("Load client data before prediction.");
       const scenario = {
@@ -361,7 +413,9 @@ export default function Dashboard() {
             ...scenario,
             model: JSON.parse(selectedModelId),
           });
-      setSelectedExperiment(response.data);
+      setLastRun({ experiment: response.data, revision: submittedRevision });
+      setExplanationFocus(modelKey(response.data.results[0].model));
+      if (draftRef.current.revision === submittedRevision) setSelectedExperiment(response.data);
 
     } catch (err) {
       setError(errorMessage(err, err.message || "Failed to create assessment"));
@@ -459,6 +513,7 @@ export default function Dashboard() {
     compareMode,
     models,
     draftSnapshot,
+    featureAttempt,
   ]);
 
   const handleClientSelected = (sk_id_curr) => {
@@ -498,59 +553,8 @@ export default function Dashboard() {
     (typeof value === "string" && !clientFeatures.categorical_options?.[key]?.includes(value))
   ) : [];
 
-  return (
-    <div className="w-full">
-      <h1 className="mb-4 text-2xl font-semibold text-main">Dashboard</h1>
-      <div
-        role="note"
-        className="mb-6 p-4 border border-warning rounded-md bg-warning-bg text-main"
-      >
-        Demonstration predictions on the historical Home Credit dataset.
-        Денежные значения: условные единицы Home Credit. Historical aggregates
-        stay fixed in every scenario.
-      </div>
-
-      {error && (
-        <div className="p-4 rounded-sm text-sm mb-4 border border-red-300 bg-error-bg text-error">
-          {error}
-        </div>
-      )}
-
-      <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border mb-8">
-        {[
-          {
-            id: "new-assessment",
-            label: "New Assessment",
-            icon: <PlusCircleIcon />,
-          },
-          { id: "select-client", label: "Select Client", icon: <UserIcon /> },
-          { id: "history", label: "Experiments Log", icon: <HistoryIcon /> },
-        ].map(({ id, label, icon }) => (
-          <button
-            key={id}
-            id={id === "history" ? "history-tab" : undefined}
-            onClick={() => setActiveTab(id)}
-            className={`pb-4 px-1 flex items-center gap-2 text-sm font-medium transition-all border-b-2 ${
-              activeTab === id
-                ? "border-primary text-main"
-                : "border-transparent text-muted hover:text-main"
-            }`}
-          >
-            {icon} {label}
-          </button>
-        ))}
-      </div>
-
-      {activeTab === "new-assessment" && (
-        <div className="flex justify-center mt-4">
-          <div
-            className={`bg-card border border-border rounded-md p-8 shadow-md w-full transition-all ${assessmentMode === "manual" && clientFeatures ? "max-w-2xl" : "max-w-md"}`}
-          >
-            <h2 className="text-xl mb-8 font-semibold text-center text-main">
-              New Credit Risk Assessment
-            </h2>
-            <form onSubmit={handleSubmitAssessment}>
-              <div className="mb-5">
+  const profileContent = <>
+<h2 id="profile-title">Applicant profile</h2>              <div className="mb-5">
                 <label htmlFor="assessment-client-id" className="block text-sm font-medium mb-2 text-main">
                   Client ID
                 </label>
@@ -563,21 +567,22 @@ export default function Dashboard() {
                   onChange={handleFormChange}
                   required
                   placeholder="e.g. 100042"
-                  disabled={loading}
                 />
               </div>
 
+              <button type="button" className="profile-choose" onClick={() => { setProfileOpen(false); setActiveTab("select-client"); }}>Search profiles and presets</button>
+              {clientFeatures && <p className="profile-context">Snapshot: {clientFeatures.snapshot_id}<br />Version: {selectedModelId ? modelLabel(JSON.parse(selectedModelId)) : "Unavailable"}</p>}
               {formData.sk_id_curr && (
                 <>
                   {featuresLoading && (
-                    <div className="mb-5 text-xs text-muted text-center py-2">
+                    <div role="status" className="mb-5 text-xs text-muted text-center py-2">
                       Loading client data...
                     </div>
                   )}
 
                   {featuresError && (
                     <div className="mb-5 text-xs text-error">
-                      {featuresError}
+                      {featuresError} <button type="button" className="underline" onClick={() => setFeatureAttempt((value) => value + 1)}>Retry loading profile</button>
                     </div>
                   )}
 
@@ -610,9 +615,8 @@ export default function Dashboard() {
                         </p>
                       )}
 
-                      {assessmentMode === "manual" && (
-                        <>
-                          <FeatureOverridePanel
+                      <FeatureOverridePanel
+                            readOnly={assessmentMode === "auto"}
                             features={clientFeatures}
                             numericOverrides={numericOverrides}
                             categoricalOverrides={categoricalOverrides}
@@ -621,15 +625,20 @@ export default function Dashboard() {
                               setCategoricalOverrides(catDelta);
                             }}
                           />
-                        </>
-                      )}
                     </div>
                   )}
                 </>
               )}
 
-              {models.length > 0 && (
+
+  </>;
+  const versionContent = <>
+<h3 id="versions-title">Versions in this run</h3>
+              <p className="playground-subtitle">Choose from the released model catalog. The selected version determines the profile snapshot.</p>
+                            {models.length > 0 && (
                 <div className="mb-5">
+                  <label htmlFor="catalog-search" className="block text-sm font-medium mb-2 text-main">Search catalog</label>
+                  <input id="catalog-search" className="form-input mb-4" value={modelSearch} onChange={(event) => setModelSearch(event.target.value)} placeholder="Family or version" />
                   <label htmlFor="assessment-model" className="block text-sm font-medium mb-2 text-main">
                     Scoring Model
                   </label>
@@ -640,25 +649,10 @@ export default function Dashboard() {
                     onChange={(e) => setSelectedModelId(e.target.value)}
                     disabled={loading}
                   >
-                    <ModelOptions models={models} />
+                    <ModelOptions models={models.filter((entry) => modelKey(entry.model) === selectedModelId || modelLabel(entry.model).toLowerCase().includes(modelSearch.toLowerCase()))} />
                   </select>
-                  {selectedModelId &&
-                    (() => {
-                      const m = models.find(
-                        (x) => modelKey(x.model) === selectedModelId,
-                      );
-                      if (!m?.metrics) return null;
-                      return (
-                        <p className="text-xs text-muted mt-1">
-                          {Object.entries(m.metrics)
-                            .map(
-                              ([k, v]) =>
-                                `${k}: ${typeof v === "number" ? v.toFixed(3) : v}`,
-                            )
-                            .join(" · ")}
-                        </p>
-                      );
-                    })()}
+                  {selectedModelId && <p className="text-xs text-muted mt-2 break-all">Selected: {JSON.parse(selectedModelId).registered_name} · Version: {JSON.parse(selectedModelId).version}</p>}
+
                 </div>
               )}
 
@@ -710,19 +704,108 @@ export default function Dashboard() {
                   setCategoricalOverrides((old) => Object.fromEntries(Object.entries(old).filter(([name]) => name !== key)));
                 }}>Reset {key}</button></span>)}. Reset or change these edits before running.
               </div>}
-              {catalogLoaded && models.length === 0 && <p>No release is available.</p>}
+              {catalogLoaded && models.length === 0 && <p>No release is available. <button type="button" className="underline" onClick={() => { setError(""); setCatalogLoaded(false); setCatalogAttempt((value) => value + 1); }}>Retry catalog</button></p>}
               {catalogLoaded && models.length === 1 && <p>A second model is required for comparison.</p>}
               {models.length >= 2 && !models.some((a, index) => models.slice(index + 1).some((b) => a.snapshot_id === b.snapshot_id)) && (
                 <p>No compatible pair of models shares a snapshot.</p>
               )}
 
+
+  </>;
+
+  return (
+    <div className="w-full">
+      <h1 className="mb-4 text-2xl font-semibold text-main">Dashboard</h1>
+      <div
+        role="note"
+        className="mb-6 p-4 border border-warning rounded-md bg-warning-bg text-main"
+      >
+        Demonstration predictions on the historical Home Credit dataset.
+        Monetary values use Home Credit units. Historical aggregates
+        stay fixed in every scenario.
+      </div>
+
+      {error && (
+        <div role="alert" className="p-4 rounded-sm text-sm mb-4 border border-red-300 bg-error-bg text-error">
+          {error} {catalogFailed && <button type="button" className="underline" onClick={() => { setError(""); setCatalogFailed(false); setCatalogAttempt((value) => value + 1); }}>Retry catalog</button>}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border mb-8">
+        {[
+          {
+            id: "new-assessment",
+            label: "New Assessment",
+            icon: <PlusCircleIcon />,
+          },
+          { id: "select-client", label: "Select Client", icon: <UserIcon /> },
+          { id: "history", label: "Experiments Log", icon: <HistoryIcon /> },
+        ].map(({ id, label, icon }) => (
+          <button
+            key={id}
+            id={id === "history" ? "history-tab" : undefined}
+            onClick={() => setActiveTab(id)}
+            className={`pb-4 px-1 flex items-center gap-2 text-sm font-medium transition-all border-b-2 ${
+              activeTab === id
+                ? "border-primary text-main"
+                : "border-transparent text-muted hover:text-main"
+            }`}
+          >
+            {icon} {label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "new-assessment" && (
+        <form className="playground-layout" onSubmit={handleSubmitAssessment}>
+          <button type="button" className="profile-open" ref={profileOpenerRef} onClick={() => setProfileOpen(true)}>Applicant profile{formData.sk_id_curr ? ` · ${formData.sk_id_curr}` : ""}</button>
+          {wideScreen ? <aside className="playground-profile">{profileContent}</aside> : profileOpen ? <ProfileDialog openerRef={profileOpenerRef} onClose={() => setProfileOpen(false)}>{profileContent}</ProfileDialog> : null}
+          <div className="playground-workspace">
+            <h2 className="playground-heading">New Credit Risk Assessment</h2>
+            <p className="playground-subtitle">Choose an exact released version and run it on the selected profile.</p>
+                  {lastRun ? (
+        <section className="mb-6 p-4 border border-border rounded-md bg-card" aria-label="Overview">
+          <h2 className="text-lg font-semibold">Overview</h2>
+          <p className="text-sm text-muted">{lastRun.revision === draftRef.current.revision && draftRef.current.key === draftKey ? "Current run" : "Previous run · the draft has changed"} · Profile {lastRun.experiment.sk_id_curr}</p>
+          {lastRun.experiment.results.map((result) => (
+            <div className="mt-3 break-words" key={modelKey(result.model)}>
+              <p className="font-medium">{result.model.registered_name}</p>
+              <p className="text-sm">Version: {result.model.version}</p>
+              <p>Predicted PD: {result.probability == null ? "Unavailable" : `${(result.probability * 100).toFixed(1)}%`}</p>
+              <p className="text-sm">Threshold: {result.threshold == null ? "Unavailable" : `${(result.threshold * 100).toFixed(1)}%`}</p>
+              <p className="text-sm text-muted">Snapshot: {result.snapshot_id ?? "Unavailable"} · Run: {result.run_id ?? "Unavailable"} · Feature set: {result.feature_set_id ?? "Unavailable"} · Preprocessing: {result.preprocessing_id ?? "Unavailable"}</p>
+            </div>
+          ))}
+          {lastRun.experiment.results.length > 1 ? <label className="block text-sm mt-4">Explanation focus
+            <select className="form-select mt-1" value={explanationFocus ?? ""} onChange={(event) => setExplanationFocus(event.target.value)}>
+              {lastRun.experiment.results.map((result) => <option key={modelKey(result.model)} value={modelKey(result.model)}>{modelLabel(result.model)}</option>)}
+            </select>
+          </label> : <p className="text-sm text-muted mt-3">Explanation focus: {modelLabel(lastRun.experiment.results[0].model)}</p>}
+          {(() => {
+            const focused = lastRun.experiment.results.find((result) => modelKey(result.model) === explanationFocus) || lastRun.experiment.results[0];
+            const explanation = explanationData(focused.explanation);
+            return explanation ? <ShapWaterfallChart shapValues={explanation} loading={false} /> : <p className="text-sm text-muted mt-2">Explanation unavailable</p>;
+          })()}
+          <button type="button" className="profile-choose" onClick={(event) => { resultOpenerRef.current = event.currentTarget; setSelectedExperiment(lastRun.experiment); }}>Open result details</button>
+        </section>
+      ) : <section className="playground-empty" aria-label="Overview"><h2>Overview</h2><p>Select a profile and run a version to see its predicted PD and provenance.</p></section>}
+
+            <section className="playground-run" aria-label="Run settings">
+              {mobileScreen ? <>
+                <button type="button" className="versions-open" ref={versionOpenerRef} onClick={() => setVersionsOpen(true)}>Choose run versions</button>
+                {versionsOpen && <VersionDialog openerRef={versionOpenerRef} onClose={() => setVersionsOpen(false)}>{versionContent}</VersionDialog>}
+              </> : versionContent}
+              {invalidThreshold && <p role="alert" className="text-error text-sm mb-2">Experimental threshold must be between 0 and 1. Open versions to correct it.</p>}
+              {loading && <p role="status" className="text-sm text-muted mb-2">Running assessment…</p>}
               <button
                 type="submit"
                 className="w-full py-3 text-base font-medium rounded-sm bg-primary text-primary-foreground hover:bg-primary-hover transition-all disabled:opacity-60"
                 disabled={
                   loading ||
+                  invalidThreshold ||
                   featuresLoading ||
                   !clientFeatures ||
+                  (clientFeatures.model && modelKey(clientFeatures.model) !== selectedModelId) ||
                   incompatible.length > 0 ||
                   !selectedModelId ||
                   (compareMode &&
@@ -738,9 +821,10 @@ export default function Dashboard() {
                     ? "Compare Models"
                     : "Get Assessment"}
               </button>
-            </form>
+
+            </section>
           </div>
-        </div>
+        </form>
       )}
 
       {activeTab === "history" && (

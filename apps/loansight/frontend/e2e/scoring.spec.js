@@ -130,7 +130,7 @@ test("guest → client → what-if → prediction → comparison → shared hist
   await expect(
     page.getByRole("heading", { name: "Assessment Result" }),
   ).toBeVisible();
-  await expect(page.getByText(/probability units/)).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Assessment Result" }).getByText(/probability units/)).toBeVisible();
   expect(submitted[0]).toEqual({
     sk_id_curr: 41,
     snapshot_id: "snapshot-1",

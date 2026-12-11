@@ -102,7 +102,8 @@ export default function FeatureOverridePanel({
   numericOverrides,
   categoricalOverrides,
   onChange,
-  moneyUnit = "условные единицы Home Credit",
+  readOnly = false,
+  moneyUnit = "Home Credit units",
 }) {
   const [localNumeric, setLocalNumeric] = useState({});
   const [localCategorical, setLocalCategorical] = useState({});
@@ -189,7 +190,7 @@ export default function FeatureOverridePanel({
 
   return (
     <div>
-      {hasAnyChange && (
+      {hasAnyChange && !readOnly && (
         <button
           type="button"
           onClick={handleReset}
@@ -216,7 +217,7 @@ export default function FeatureOverridePanel({
               <p className="text-xs text-muted">{description}</p>
               <select
                 aria-label={label}
-                disabled={!features?.override_fields?.includes(key)}
+                disabled={readOnly || !features?.override_fields?.includes(key)}
                 className={INPUT_CLASS}
                 value={currentVal}
                 onChange={(e) => handleCategoricalChange(key, e.target.value)}
@@ -269,7 +270,7 @@ export default function FeatureOverridePanel({
                 <p className="text-xs text-muted">{desc}</p>
                 <input
                   aria-label={label}
-                  disabled={!features?.override_fields?.includes(key)}
+                  disabled={readOnly || !features?.override_fields?.includes(key)}
                   type="number"
                   className={INPUT_CLASS}
                   value={displayVal}

@@ -5,6 +5,7 @@ export default function ClientSelector({ onClientSelected, snapshotId }) {
   const [presets, setPresets] = useState([]);
   const [presetsLoading, setPresetsLoading] = useState(true);
   const [presetsError, setPresetsError] = useState("");
+  const [presetAttempt, setPresetAttempt] = useState(0);
 
   const [filters, setFilters] = useState({
     q: "",
@@ -15,27 +16,33 @@ export default function ClientSelector({ onClientSelected, snapshotId }) {
   const [searched, setSearched] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
+    setPresetsLoading(true);
+    setPresetsError("");
     clientsAPI
       .getPresets(snapshotId)
-      .then((res) =>
+      .then((res) => {
+        if (cancelled) return;
         setPresets(
           Object.entries(res.data.presets).flatMap(([label, ids]) =>
-            (Array.isArray(ids) ? ids.slice(0, 3) : [ids]).map((id) => ({
+            (Array.isArray(ids) ? ids : [ids]).map((id) => ({
               id: `${label}-${id}`,
               sk_id_curr: id,
               label: label.replaceAll("_", " "),
               description: `Client ${id}`,
             })),
           ),
-        ),
-      )
-      .catch(() =>
+        );
+      })
+      .catch(() => {
+        if (cancelled) return;
         setPresetsError(
           "Failed to load preset profiles. Make sure the backend is running.",
-        ),
-      )
-      .finally(() => setPresetsLoading(false));
-  }, [snapshotId]);
+        );
+      })
+      .finally(() => { if (!cancelled) setPresetsLoading(false); });
+    return () => { cancelled = true; };
+  }, [snapshotId, presetAttempt]);
 
   const handleFilterChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -79,7 +86,7 @@ export default function ClientSelector({ onClientSelected, snapshotId }) {
         </p>
         {presetsError && (
           <div className="p-3 rounded-sm text-sm mb-4 border border-red-300 bg-error-bg text-error">
-            {presetsError}
+            {presetsError} <button type="button" className="underline" onClick={() => setPresetAttempt((value) => value + 1)}>Retry presets</button>
           </div>
         )}
         <div className="flex gap-1 overflow-x-auto pb-1">

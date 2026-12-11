@@ -50,3 +50,28 @@
 .registry-error { color: var(--error); margin-bottom: 1rem; }
 @media (max-width: 767px) { .registry-layout { grid-template-columns: minmax(0, 1fr); } .registry-placeholder { display: none; } }
 @media (max-width: 767px) { .registry-has-selection .registry-list, .registry-has-selection .registry-search { display: none; } }
+
+.playground-layout { display: grid; grid-template-columns: minmax(280px, 320px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.playground-profile, .playground-run, .playground-empty { border: 1px solid var(--border-color); background: var(--card-bg); padding: 24px; min-width: 0; }
+.playground-profile h2, .playground-run h3, .playground-empty h2 { font-size: 1.125rem; font-weight: 650; margin-bottom: 12px; }
+.playground-profile .grid { grid-template-columns: minmax(0, 1fr); }
+.playground-profile label, .playground-profile p, .playground-profile input, .playground-profile select { overflow-wrap: anywhere; min-width: 0; }
+.profile-choose, .playground-close { min-height: 44px; text-decoration: underline; text-underline-offset: .2em; text-align: left; }
+.profile-context { font-size: .75rem; color: var(--text-muted); overflow-wrap: anywhere; margin: 0 0 20px; }
+.playground-workspace { min-width: 0; }
+.playground-heading { font-size: 1.5rem; font-weight: 650; }
+.playground-subtitle, .playground-empty p { font-size: .875rem; color: var(--text-muted); margin: 8px 0 24px; }
+.playground-empty { margin-bottom: 24px; }
+.playground-empty p { margin-bottom: 0; }
+.profile-open { display: none; }
+.playground-close { margin-bottom: 16px; }
+.playground-scrim { position: fixed; inset: 0; z-index: 9998; display: flex; justify-content: flex-end; background: rgba(16, 47, 53, .58); }
+.playground-profile-dialog { width: min(100%, 440px); max-height: 100dvh; overflow-y: auto; }
+@media (max-width: 1023px) {
+  .playground-layout { grid-template-columns: minmax(0, 1fr); }
+  .profile-open { display: block; min-height: 44px; border: 1px solid var(--control-border); background: var(--card-bg); text-align: left; padding: 10px 16px; }
+}
+@media (max-width: 767px) { .playground-profile-dialog { width: 100%; } .playground-profile, .playground-run, .playground-empty { padding: 16px; } }
+.versions-open { display: block; min-height: 44px; width: 100%; margin-bottom: 16px; border: 1px solid var(--control-border); text-align: left; padding: 10px 16px; }
+.playground-layout input::placeholder { color: var(--text-muted); opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .playground-layout *, .playground-scrim * { animation: none !important; transition: none !important; } }
