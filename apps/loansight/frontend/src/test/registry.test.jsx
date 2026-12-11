@@ -518,3 +518,12 @@ test("comparison lets the user choose the explanation focus without changing the
   expect(screen.getByText(/Explanation unavailable/i)).toBeInTheDocument();
   expect(screen.getByText(/Current run/)).toBeInTheDocument();
 });
+
+
+test("waterfall exposes full contribution values in text when the output scale is unavailable", () => {
+  render(<ShapWaterfallChart shapValues={{ expected_value: 0.1, features: { VERY_LONG_FEATURE_NAME_REQUIRING_FULL_DISPLAY: -0.123456 }, other_sum: 0.02, n_other: 2 }} loading={false} />);
+  expect(screen.getByText(/scale unavailable/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Explanation values"));
+  expect(screen.getByText("VERY_LONG_FEATURE_NAME_REQUIRING_FULL_DISPLAY: -0.123456")).toBeInTheDocument();
+  expect(screen.getByText("2 other features: +0.02")).toBeInTheDocument();
+});

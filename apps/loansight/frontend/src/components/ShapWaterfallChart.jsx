@@ -188,10 +188,17 @@ export default function ShapWaterfallChart({ shapValues, loading }) {
         Model's prediction explanation (
         {shapValues.output_space === "probability"
           ? "probability units"
-          : "log odds"}
+          : shapValues.output_space === "log_odds" ? "log odds" : "scale unavailable"}
         )
       </h3>
 
+      <details className="mb-4 text-sm">
+        <summary className="cursor-pointer">Explanation values</summary>
+        <p>Base value: {expected_value}</p>
+        <ul>{Object.entries(shapValues.features).map(([name, value]) => <li key={name}>{name}: {value >= 0 ? "+" : ""}{value}</li>)}</ul>
+        {shapValues.n_other > 0 && <p>{shapValues.n_other} other features: {shapValues.other_sum >= 0 ? "+" : ""}{shapValues.other_sum}</p>}
+        <p>Result in explanation scale: {finalValue}</p>
+      </details>
       <ResponsiveContainer width="100%" height={chartHeight}>
         <BarChart
           data={rows}
