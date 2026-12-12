@@ -17,7 +17,7 @@ export default function ConfirmModal({ message, onConfirm, onCancel, fallbackFoc
             Cancel
           </button>
           <button
-            className="flex-1 py-2 text-sm font-medium bg-error text-white dark:text-[#102F35] hover:opacity-90 rounded-sm transition-all"
+            className="flex-1 py-2 text-sm font-medium bg-error text-white hover:opacity-90 rounded-sm transition-all"
             disabled={pending}
             onClick={onConfirm}
           >

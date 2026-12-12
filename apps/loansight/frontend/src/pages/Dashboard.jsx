@@ -28,7 +28,7 @@ const getRiskColor = (risk) => {
     case "low":
       return "bg-success-bg text-success";
     case "medium":
-      return "bg-warning-bg text-warning";
+      return "bg-bg text-warning";
     case "high":
       return "bg-error-bg text-error";
     default:
@@ -87,7 +87,7 @@ const ModalCloseButton = ({ onClick }) => (
 );
 
 const ModelBadge = ({ name }) => (
-  <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
+  <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-100 text-blue-700">
     {name}
   </span>
 );
@@ -760,7 +760,7 @@ export default function Dashboard() {
       <h1 className="mb-4 text-2xl font-semibold text-main">Dashboard</h1>
       <div
         role="note"
-        className="mb-6 p-4 border border-warning rounded-md bg-warning-bg text-main"
+        className="mb-6 p-4 border border-border rounded-md bg-card text-main"
       >
         Demonstration predictions on the historical Home Credit dataset.
         Monetary values use Home Credit units. Historical aggregates
@@ -768,7 +768,7 @@ export default function Dashboard() {
       </div>
 
       {error && (
-        <div role="alert" className="p-4 rounded-sm text-sm mb-4 border border-red-300 bg-error-bg text-error">
+        <div role="alert" className="p-4 rounded-md text-sm mb-4 border border-red-300 bg-error-bg text-error">
           {error} {catalogFailed && <button type="button" className="underline" onClick={() => { setError(""); setCatalogFailed(false); setCatalogAttempt((value) => value + 1); }}>Retry catalog</button>}
         </div>
       )}
@@ -926,7 +926,7 @@ export default function Dashboard() {
                       #{experiments.length - index}
                     </span>
                     <div className="flex items-center gap-2">
-                      <span className="px-2 py-1 rounded-full text-[10px] font-bold tracking-wider bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
+                      <span className="px-2 py-1 rounded-full text-[10px] font-bold tracking-wider bg-blue-100 text-blue-700">
                         {display.type === "compare" ? "COMPARE" : "SINGLE"}
                       </span>
                     </div>
@@ -1012,7 +1012,7 @@ export default function Dashboard() {
                         setDeleteError("");
                         setShowDeleteModal(true);
                       }}
-                      className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold text-error hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+                      className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold text-error hover:bg-red-50 rounded transition-colors"
                     >
                       <TrashIcon /> delete
                     </button>

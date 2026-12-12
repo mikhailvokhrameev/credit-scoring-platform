@@ -52,7 +52,13 @@
 @media (max-width: 767px) { .registry-has-selection .registry-list, .registry-has-selection .registry-search { display: none; } }
 
 .playground-layout { display: grid; grid-template-columns: minmax(280px, 320px) minmax(0, 1fr); gap: 24px; align-items: start; }
-.playground-profile, .playground-run, .playground-empty { border: 1px solid var(--border-color); background: var(--card-bg); padding: 24px; min-width: 0; }
+.playground-profile, .playground-run, .playground-empty {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  padding: 24px;
+  min-width: 0;
+}
 .playground-profile h2, .playground-run h3, .playground-empty h2 { font-size: 1.125rem; font-weight: 650; margin-bottom: 12px; }
 .playground-profile .grid { grid-template-columns: minmax(0, 1fr); }
 .playground-profile label, .playground-profile p, .playground-profile input, .playground-profile select { overflow-wrap: anywhere; min-width: 0; }
