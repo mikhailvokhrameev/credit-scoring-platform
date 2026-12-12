@@ -71,7 +71,6 @@ export default function Home() {
           <Link className="landing-brand" to="/">Credit Risk Sandbox</Link>
           <nav aria-label="Main navigation">
             <a className="landing-nav-secondary" href="#how-it-works">How it works</a>
-            <a className="landing-nav-secondary" href={github}>GitHub</a>
             <Link className="landing-nav-cta" to="/sandbox">Open sandbox <span aria-hidden="true">↗</span></Link>
           </nav>
         </div>
@@ -79,24 +78,21 @@ export default function Home() {
       </header>
       <main>
         <section className="hero">
-          <h1 aria-label="Credit risk, made explainable.">
-            <span className="hero-line" aria-hidden="true"><span className="hero-word">Credit</span>{' '}<span className="hero-word">risk,</span></span>
-            <span className="hero-line hero-accent" aria-hidden="true"><span className="hero-word">made</span>{' '}<span className="hero-word">explainable.</span></span>
+          <h1 aria-label="Credit Risk sandbox">
+            <span className="hero-line" aria-hidden="true"><span className="hero-word">Credit Risk</span></span>
+            <span className="hero-line hero-accent" aria-hidden="true"><span className="hero-word">sandbox</span></span>
           </h1>
           <p className="hero-fade">Explore how model versions assess the same profile, compare their predictions, and understand what drives the difference.</p>
           <div className="hero-actions hero-fade">
             <Link className="landing-button primary" to="/sandbox">Open sandbox <span aria-hidden="true">↗</span></Link>
-            <a className="landing-button secondary" href={github}>View GitHub <span aria-hidden="true">↗</span></a>
           </div>
         </section>
         <section className="preview-wrap" aria-label="Demonstration comparison">
           <div className="demo-frame">
-            <div className="demo-top"><strong>Credit Risk Sandbox</strong><span>Demo · illustrative data</span></div>
             <div className="demo-content">
               <div className="demo-profile">
                 <p className="demo-label">Applicant profile</p>
                 <h2>Demonstration profile</h2>
-                <p>Synthetic example · no personal data</p>
                 <div className="demo-field"><span>Annual income</span><strong>180,000</strong><small>Home Credit units</small></div>
               </div>
               <div className="demo-results">
@@ -114,8 +110,8 @@ export default function Home() {
           </div>
         </section>
         <section className="how section-width" id="how-it-works">
-          <h2 aria-label="From a profile to a more understandable prediction.">
-            {['From', 'a', 'profile', 'to', 'a', 'more', 'understandable', 'prediction.'].map((word, index) => (
+          <h2 aria-label="From a profile to a more understandable prediction">
+            {['From', 'a', 'profile', 'to', 'a', 'more', 'understandable', 'prediction'].map((word, index) => (
               <Fragment key={`${word}-${index}`}><span className={`how-word${index > 5 ? ' how-accent' : ''}`} aria-hidden="true">{word}</span>{' '}</Fragment>
             ))}
           </h2>
@@ -125,10 +121,7 @@ export default function Home() {
             <article><h3>Explore the result</h3><p>Inspect available explanations and change supported inputs to explore a what-if scenario.</p></article>
           </div>
         </section>
-        <section className="repro section-width"><h2>Built to be reproduced.</h2><p>Follow the data preparation, model artifacts and release process in the repository. The sandbox connects an experiment to the model version and its result, so you can trace the conditions behind it.</p><a href={github}>Explore the repository <span aria-hidden="true">↗</span></a></section>
-        <section className="closing section-width"><h2>Ready to explore the difference?</h2><p>Start an experiment in the sandbox.</p><Link className="landing-button closing-button" to="/sandbox">Open sandbox <span aria-hidden="true">↗</span></Link></section>
       </main>
-      <footer className="landing-footer section-width"><strong>Credit Risk Sandbox</strong><p>A research prototype using the Home Credit Default Risk dataset. Not a lending decision tool.</p><div><a href="#how-it-works">How it works</a><a href={github}>GitHub</a><a href="https://www.kaggle.com/competitions/home-credit-default-risk">Home Credit</a><a href="https://kedhar-components.pages.dev/#teal-treasury-landing">Design reference: Treasury</a></div></footer>
     </div>
   );
 }
