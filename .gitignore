@@ -55,7 +55,9 @@ DESIGN.md
 PRODUCT.md
 .codex/
 .impeccable/
-.github/
+/.github/agents/
+/.github/hooks/
+/.github/skills/
 .agents/
 
 # Frontend browser test outputs
