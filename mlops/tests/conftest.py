@@ -19,10 +19,10 @@ def _sigmoid(x: np.ndarray) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-x))
 
 
-def synthetic_df(n: int = 500, seed: int = 0) -> pd.DataFrame:
+def synthetic_df(n: int = 500, seed: int = 0, *, age_weight: float = 0.3) -> pd.DataFrame:
     """Synthetic application table with a learnable TARGET signal.
 
-    TARGET ~ Bernoulli(sigmoid(b - 2 * z(mean EXT_SOURCE) - 0.3 * z(DAYS_BIRTH))),
+    TARGET ~ Bernoulli(sigmoid(b - 2 * z(mean EXT_SOURCE) - age_weight * z(DAYS_BIRTH))),
     where the intercept b is solved so that the expected target rate is 0.2.
     """
     rng = np.random.default_rng(seed)
@@ -36,7 +36,7 @@ def synthetic_df(n: int = 500, seed: int = 0) -> pd.DataFrame:
     ext_mean = ext.mean(axis=1)
     z_ext = (ext_mean - ext_mean.mean()) / ext_mean.std()
     z_age = (days_birth - days_birth.mean()) / days_birth.std()
-    score = -2.0 * z_ext - 0.3 * z_age  # older and higher EXT_SOURCE -> lower risk
+    score = -2.0 * z_ext - age_weight * z_age
 
     lo, hi = -20.0, 20.0  # bisection for the intercept giving the target rate
     for _ in range(60):
@@ -76,9 +76,9 @@ def synth() -> pd.DataFrame:
 
 
 @pytest.fixture
-def synthetic_data_dir(tmp_path: Path) -> Path:
+def synthetic_data_dir(tmp_path: Path, *, n: int = 500, age_weight: float = 0.3) -> Path:
     """Write the `processed/` layout of the training pipeline; return the root dir."""
-    full = synthetic_df()
+    full = synthetic_df(n=n, age_weight=age_weight)
     train, holdout = train_test_split(
         full, test_size=HOLDOUT_FRACTION, stratify=full["TARGET"], random_state=0
     )

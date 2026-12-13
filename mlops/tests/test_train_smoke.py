@@ -20,6 +20,7 @@ def smoke_params(tmp_path) -> dict:
 
 def test_run_training_logreg_smoke(synthetic_data_dir, tmp_path):
     p = smoke_params(tmp_path)
+    p["fairness"]["min_group_size"] = 10  # The synthetic holdout has only 100 applicants.
     m = run_training("logreg", p, data_dir=synthetic_data_dir, artifact_dir=tmp_path / "art", trials=0,
                      isolated=True, dvc_outputs=True)
 

@@ -27,7 +27,8 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
         (work / 'data').mkdir()
-        data = synthetic_data_dir.__wrapped__(work / 'data')
+        # Keep the age groups large enough for the gate and independent of the target signal.
+        data = synthetic_data_dir.__wrapped__(work / 'data', n=5000, age_weight=0.0)
         tables_path = data / 'processed/tables.joblib'
         tables = joblib.load(tables_path)
         demo_ids = tables['application_test']['SK_ID_CURR'].to_numpy()
