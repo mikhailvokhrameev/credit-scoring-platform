@@ -79,6 +79,10 @@ uv run --locked python -m src.models.experiment configs/research-logreg.yaml \
 
 The CLI verifies the prepared data fingerprint and split manifest, logs the effective configuration to MLflow, and writes isolated results to `artifacts/runs/<run_id>/`. Optional settings include device, trial budget, and timeout. Use `--resume-study` with a compatible Optuna study. To evaluate a fixed candidate, use [the candidate configuration](configs/candidate-logreg.yaml) as a template with fixed model parameters, zero HPO trials, and a fixed threshold, then compute the data fingerprint with `research=False`. Use a fresh evaluation protocol if holdout results informed a later change.
 
+Research runs also log `final_oof_fairness_*` metrics and per-group tables in `oof_guardrails/` for age and gender at the OOF business threshold. These are exploratory training-data diagnostics: the threshold is chosen on the same OOF predictions, so they are not independent fairness evidence and cannot approve a release.
+
+For HPO, remove `fixed_params`, set `params.hpo.trials` to a positive number, and supply `search_space`, for example `C: {type: float, low: 0.0001, high: 10.0, log: true}`. New runs create new studies; use `--resume-study STUDY_NAME` to resume a compatible study. The study name is shown in the logs. Study compatibility includes training data, folds, feature preparation, model, device and search space; budgets may change. Parallel local processes coordinate first-time SQLite initialization for Optuna and MLflow; each new run still creates its own study and run ID.
+
 Compare saved evaluation runs by their MLflow IDs:
 
 ```sh

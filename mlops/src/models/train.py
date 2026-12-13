@@ -116,12 +116,9 @@ def log_explanations(model, X: pd.DataFrame, xai_dir: Path, seed: int) -> None:
 def _log_guardrails(
     holdout_df: pd.DataFrame, y_holdout: np.ndarray, p_holdout: np.ndarray,
     threshold: float, min_group_size: int, guardrail_dir: Path,
+    *, prefix: str = "holdout", artifact_path: str = "guardrails",
 ) -> dict[str, float]:
-    """Log calibration and fairness guardrails of the holdout predictions.
-
-    Guardrails are monitored, never optimized: the tables and the reliability plot go to the
-    `guardrails/` artifacts, the summary metrics are returned (and logged to the active run).
-    """
+    """Log calibration and fairness summaries for a named prediction set."""
     guardrail_dir.mkdir(parents=True, exist_ok=True)
     reliability = reliability_table(y_holdout, p_holdout)
     reliability.to_csv(guardrail_dir / "reliability.csv", index=False)
@@ -136,14 +133,15 @@ def _log_guardrails(
         report = fairness_report(y_holdout, p_holdout, groups, threshold)
         report.to_csv(guardrail_dir / f"fairness_{attr}.csv")
         summary = fairness_summary(report, min_group_size)
-        fairness[f"holdout_fairness_{attr}_di_ratio"] = summary["di_ratio"]
-        fairness[f"holdout_fairness_{attr}_eo_gap"] = summary["eo_gap"]
-    ratios = [fairness[f"holdout_fairness_{attr}_di_ratio"] for attr in attributes]
-    fairness["holdout_fairness_min_di"] = min(ratios) if all(np.isfinite(ratios)) else float("nan")
+        fairness[f"{prefix}_fairness_{attr}_di_ratio"] = summary["di_ratio"]
+        fairness[f"{prefix}_fairness_{attr}_eo_gap"] = summary["eo_gap"]
+    ratios = [fairness[f"{prefix}_fairness_{attr}_di_ratio"] for attr in attributes]
+    fairness[f"{prefix}_fairness_min_di"] = min(ratios) if all(np.isfinite(ratios)) else float("nan")
 
     mlflow.log_metrics(fairness)
-    mlflow.log_artifacts(str(guardrail_dir), artifact_path="guardrails")
-    mlflow.set_tag("guardrails", "brier,fairness")
+    mlflow.log_artifacts(str(guardrail_dir), artifact_path=artifact_path)
+    if prefix == "holdout":
+        mlflow.set_tag("guardrails", "brier,fairness")
     return fairness
 
 
@@ -450,6 +448,11 @@ def _run_training(
             metrics |= {f"final_oof_{k}": float(v) for k, v in oof_business.items()}
 
             if research:
+                metrics |= _log_guardrails(
+                    train_df, y.values, cv.oof, thresholds["best_business_threshold"],
+                    params["fairness"]["min_group_size"], model_dir / "oof_guardrails",
+                    prefix="final_oof", artifact_path="oof_guardrails",
+                )
                 metrics = {k: float(v) for k, v in metrics.items()}
                 mlflow.log_params(best_params)
                 mlflow.log_metrics(metrics)

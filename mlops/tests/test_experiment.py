@@ -79,6 +79,11 @@ fixed_params: {first_params}
     for run_dir in runs:
         metrics = json.loads((run_dir / f'{model}_model/metrics.json').read_text())
         assert 'final_oof_roc_auc' in metrics
+        assert all(f'final_oof_fairness_{attr}_{measure}' in metrics
+                   for attr in ('age', 'gender') for measure in ('di_ratio', 'eo_gap'))
+        assert 'final_oof_fairness_min_di' in metrics
+        assert all((run_dir / f'{model}_model/oof_guardrails' / f'fairness_{attr}.csv').exists()
+                   for attr in ('age', 'gender'))
         assert not any(key.startswith('holdout_') for key in metrics)
         run = MlflowClient().get_run(run_dir.name)
         assert run.info.status == 'FINISHED'
