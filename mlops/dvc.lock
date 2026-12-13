@@ -10,12 +10,14 @@ stages:
       nfiles: 10
     - path: src/config.py
       hash: md5
-      md5: 88fdb9443152dd2c321114256b54e11b
-      size: 1243
+      md5: 2c7245c928f167d6043abc85d39c28f5
+      size: 1208
+      isexec: true
     - path: src/data/loader.py
       hash: md5
-      md5: d04aa03856350c25d45cbc288295394a
-      size: 1646
+      md5: 5f78afb26036e9c529824039b7deb73f
+      size: 1609
+      isexec: true
     outs:
     - path: data/cache
       hash: md5
@@ -31,12 +33,13 @@ stages:
       size: 22370001
     - path: src/config.py
       hash: md5
-      md5: 88fdb9443152dd2c321114256b54e11b
-      size: 1243
+      md5: 2c7245c928f167d6043abc85d39c28f5
+      size: 1208
+      isexec: true
     - path: src/data/split.py
       hash: md5
-      md5: a8eb5baa99dc57e731e5cc3bf9d2fbbc
-      size: 2125
+      md5: 09c3231541be812d13710fd7247757cd
+      size: 3752
     params:
       params.yaml:
         data.holdout_size: 0.15
@@ -46,6 +49,10 @@ stages:
       hash: md5
       md5: 6c7cfacc4cfcc40dd3c0521382990e88
       size: 369016
+    - path: data/processed/split_manifest.json
+      hash: md5
+      md5: 51268821a8261c6625e54a548347626d
+      size: 419
   features:
     cmd: python -m src.features.pipeline
     deps:
@@ -60,17 +67,18 @@ stages:
       size: 369016
     - path: src/config.py
       hash: md5
-      md5: 88fdb9443152dd2c321114256b54e11b
-      size: 1243
+      md5: 2c7245c928f167d6043abc85d39c28f5
+      size: 1208
+      isexec: true
     - path: src/data
       hash: md5
-      md5: 7daab51c06ae45d127bd791598731559.dir
-      size: 34135
+      md5: c1b4071d7d6e81c57f191d5c25214a9c.dir
+      size: 37610
       nfiles: 6
     - path: src/features
       hash: md5
-      md5: 35107d04edf33c118e92a31783117735.dir
-      size: 90594
+      md5: 8c4ab4c21ec6b3c6243a14fef60c2e39.dir
+      size: 91549
       nfiles: 25
     params:
       params.yaml:
@@ -90,8 +98,12 @@ stages:
       size: 3996952
     - path: data/processed/tables.joblib
       hash: md5
-      md5: bd66eb981cdf4ef742c697e785cc2a25
-      size: 3161734967
+      md5: 8c0c4cd9bf8b29f37d2643163c249ea7
+      size: 3161734977
+    - path: data/processed/tables_train.joblib
+      hash: md5
+      md5: aeadb0d452bbf0a8839f90931c8c9110
+      size: 2429509110
     - path: data/processed/test_features.parquet
       hash: md5
       md5: cc89787d564e20adb821182a5e174798
@@ -101,33 +113,148 @@ stages:
       md5: df51698b072a019f2168a6f8524c835b
       size: 19247086
   train@logreg:
-    cmd: python -m src.models.train --model logreg
+    cmd: python -m src.models.verify_registration --model logreg
+    deps:
+    - path: artifacts/logreg_model/bundle
+      hash: md5
+      md5: 5a195b2760c90ea7747885d2a2425892.dir
+      size: 458016
+      nfiles: 11
+    - path: src/config.py
+      hash: md5
+      md5: 2c7245c928f167d6043abc85d39c28f5
+      size: 1208
+      isexec: true
+    - path: src/models/bundle.py
+      hash: md5
+      md5: f00ae26afc46d1dbf1e9130de7a9c2a8
+      size: 12145
+    - path: src/models/verify_registration.py
+      hash: md5
+      md5: 7217e61580262fd7b21eecd957ed2675
+      size: 1511
+    - path: src/storage.py
+      hash: md5
+      md5: 19102eb5453656c65279ef0691717b6c
+      size: 1251
+    params:
+      params.yaml:
+        mlflow:
+          experiment: Home_Credit_Default_Risk
+          tracking_uri: sqlite:///mlflow.db
+  train@lgbm:
+    cmd: python -m src.models.verify_registration --model lgbm
+    deps:
+    - path: artifacts/lgbm_model/bundle
+      hash: md5
+      md5: 80a16f0cab854d7d433d6cb6ea2cd2ae.dir
+      size: 4266868
+      nfiles: 11
+    - path: src/config.py
+      hash: md5
+      md5: 2c7245c928f167d6043abc85d39c28f5
+      size: 1208
+      isexec: true
+    - path: src/models/bundle.py
+      hash: md5
+      md5: f00ae26afc46d1dbf1e9130de7a9c2a8
+      size: 12145
+    - path: src/models/verify_registration.py
+      hash: md5
+      md5: 7217e61580262fd7b21eecd957ed2675
+      size: 1511
+    - path: src/storage.py
+      hash: md5
+      md5: 19102eb5453656c65279ef0691717b6c
+      size: 1251
+    params:
+      params.yaml:
+        mlflow:
+          experiment: Home_Credit_Default_Risk
+          tracking_uri: sqlite:///mlflow.db
+  train@xgb:
+    cmd: python -m src.models.verify_registration --model xgb
+    deps:
+    - path: artifacts/xgb_model/bundle
+      hash: md5
+      md5: c8f666fa378b7f237ceabd411d42998e.dir
+      size: 5481711
+      nfiles: 11
+    - path: src/config.py
+      hash: md5
+      md5: 2c7245c928f167d6043abc85d39c28f5
+      size: 1208
+      isexec: true
+    - path: src/models/bundle.py
+      hash: md5
+      md5: f00ae26afc46d1dbf1e9130de7a9c2a8
+      size: 12145
+    - path: src/models/verify_registration.py
+      hash: md5
+      md5: 7217e61580262fd7b21eecd957ed2675
+      size: 1511
+    - path: src/storage.py
+      hash: md5
+      md5: 19102eb5453656c65279ef0691717b6c
+      size: 1251
+    params:
+      params.yaml:
+        mlflow:
+          experiment: Home_Credit_Default_Risk
+          tracking_uri: sqlite:///mlflow.db
+  train@catboost:
+    cmd: python -m src.models.verify_registration --model catboost
+    deps:
+    - path: artifacts/catboost_model/bundle
+      hash: md5
+      md5: 9be3e31cde90131332d12bc5a628bb83.dir
+      size: 859482
+      nfiles: 11
+    - path: src/config.py
+      hash: md5
+      md5: 2c7245c928f167d6043abc85d39c28f5
+      size: 1208
+      isexec: true
+    - path: src/models/bundle.py
+      hash: md5
+      md5: f00ae26afc46d1dbf1e9130de7a9c2a8
+      size: 12145
+    - path: src/models/verify_registration.py
+      hash: md5
+      md5: 7217e61580262fd7b21eecd957ed2675
+      size: 1511
+    - path: src/storage.py
+      hash: md5
+      md5: 19102eb5453656c65279ef0691717b6c
+      size: 1251
+    params:
+      params.yaml:
+        mlflow:
+          experiment: Home_Credit_Default_Risk
+          tracking_uri: sqlite:///mlflow.db
+  fit@logreg:
+    cmd: python -m src.models.train --model logreg --isolated --dvc-outputs
     deps:
     - path: data/processed/holdout_features.parquet
       hash: md5
       md5: 0d625b02e18667df52fc05e2e28b6005
       size: 3996952
-      isexec: true
     - path: data/processed/holdout_ids.json
       hash: md5
       md5: 6c7cfacc4cfcc40dd3c0521382990e88
       size: 369016
-      isexec: true
     - path: data/processed/tables.joblib
       hash: md5
-      md5: bd66eb981cdf4ef742c697e785cc2a25
-      size: 3161734967
-      isexec: true
+      md5: 8c0c4cd9bf8b29f37d2643163c249ea7
+      size: 3161734977
     - path: data/processed/test_features.parquet
       hash: md5
       md5: cc89787d564e20adb821182a5e174798
       size: 4247404
-      isexec: true
     - path: data/processed/train_features.parquet
       hash: md5
       md5: df51698b072a019f2168a6f8524c835b
       size: 19247086
-      isexec: true
     - path: src/config.py
       hash: md5
       md5: 2c7245c928f167d6043abc85d39c28f5
@@ -135,29 +262,33 @@ stages:
       isexec: true
     - path: src/data
       hash: md5
-      md5: 1a2ac7143cc07009b06729a5a3239bf7.dir
-      size: 33781
+      md5: c1b4071d7d6e81c57f191d5c25214a9c.dir
+      size: 37610
       nfiles: 6
     - path: src/evaluation
       hash: md5
-      md5: c21c2fd4fb22f85b31a7afc4a48d481e.dir
-      size: 45616
-      nfiles: 7
+      md5: 3961bb6566f1f43b94eedff0adb45b2f.dir
+      size: 50637
+      nfiles: 8
     - path: src/features
       hash: md5
-      md5: b19e5ff17b8092f70570651238377be6.dir
-      size: 89969
+      md5: 8c4ab4c21ec6b3c6243a14fef60c2e39.dir
+      size: 91549
       nfiles: 25
     - path: src/models
       hash: md5
-      md5: 865dee23c6cc260d42da67b1abe573ec.dir
-      size: 140863
-      nfiles: 22
+      md5: a643b337cd9857325c3525b3008dcbec.dir
+      size: 188242
+      nfiles: 29
     - path: src/monitoring
       hash: md5
-      md5: fd621ef84e5393e39afe7090693812fb.dir
-      size: 5360
-      nfiles: 4
+      md5: 467816612555ed99960b3253cab8bfb7.dir
+      size: 8281
+      nfiles: 5
+    - path: src/storage.py
+      hash: md5
+      md5: 19102eb5453656c65279ef0691717b6c
+      size: 1251
     params:
       params.yaml:
         business:
@@ -195,67 +326,56 @@ stages:
     outs:
     - path: artifacts/logreg_model/bundle
       hash: md5
-      md5: 28717e725a754691b8e885a5f848320a.dir
-      size: 457388
+      md5: 5a195b2760c90ea7747885d2a2425892.dir
+      size: 458016
       nfiles: 11
     - path: artifacts/logreg_model/feature_builder.joblib
       hash: md5
-      md5: 766b87f7c38cfbcba1b3a6123cc17e2e
-      size: 36539
-      isexec: true
+      md5: af3be305ec83c117cc3914e7aee1c66b
+      size: 36541
     - path: artifacts/logreg_model/feature_importance.csv
       hash: md5
       md5: 1992d83bbfbcd9592f2081ad152c42a5
       size: 23908
-      isexec: true
     - path: artifacts/logreg_model/metrics.json
       hash: md5
-      md5: be5d39b8c67dc42a922919dbcf8b6778
-      size: 1040
-      isexec: true
+      md5: 0183073780d20e0d25cbb851d05f676b
+      size: 1039
     - path: artifacts/logreg_model/model.joblib
       hash: md5
-      md5: ed82297f4e0b9a75d92d597399d84b0e
-      size: 31309
-      isexec: true
+      md5: 468459edcc1de2223a3a6bcccb4fcdd6
+      size: 31357
     - path: artifacts/logreg_model/preparation_fingerprint.txt
       hash: md5
-      md5: fbb9d85e816abb2f10a682798436f195
+      md5: de14ff3c81374ad8d969e7d7b2c8bdad
       size: 64
-      isexec: true
     - path: artifacts/logreg_model/selected_features.json
       hash: md5
       md5: 50d0623b2a12a3ec5024dad4cd344643
       size: 9549
-      isexec: true
-  train@lgbm:
-    cmd: python -m src.models.train --model lgbm
+  fit@lgbm:
+    cmd: python -m src.models.train --model lgbm --isolated --dvc-outputs
     deps:
     - path: data/processed/holdout_features.parquet
       hash: md5
       md5: 0d625b02e18667df52fc05e2e28b6005
       size: 3996952
-      isexec: true
     - path: data/processed/holdout_ids.json
       hash: md5
       md5: 6c7cfacc4cfcc40dd3c0521382990e88
       size: 369016
-      isexec: true
     - path: data/processed/tables.joblib
       hash: md5
-      md5: bd66eb981cdf4ef742c697e785cc2a25
-      size: 3161734967
-      isexec: true
+      md5: 8c0c4cd9bf8b29f37d2643163c249ea7
+      size: 3161734977
     - path: data/processed/test_features.parquet
       hash: md5
       md5: cc89787d564e20adb821182a5e174798
       size: 4247404
-      isexec: true
     - path: data/processed/train_features.parquet
       hash: md5
       md5: df51698b072a019f2168a6f8524c835b
       size: 19247086
-      isexec: true
     - path: src/config.py
       hash: md5
       md5: 2c7245c928f167d6043abc85d39c28f5
@@ -263,29 +383,33 @@ stages:
       isexec: true
     - path: src/data
       hash: md5
-      md5: 1a2ac7143cc07009b06729a5a3239bf7.dir
-      size: 33781
+      md5: c1b4071d7d6e81c57f191d5c25214a9c.dir
+      size: 37610
       nfiles: 6
     - path: src/evaluation
       hash: md5
-      md5: c21c2fd4fb22f85b31a7afc4a48d481e.dir
-      size: 45616
-      nfiles: 7
+      md5: 3961bb6566f1f43b94eedff0adb45b2f.dir
+      size: 50637
+      nfiles: 8
     - path: src/features
       hash: md5
-      md5: b19e5ff17b8092f70570651238377be6.dir
-      size: 89969
+      md5: 8c4ab4c21ec6b3c6243a14fef60c2e39.dir
+      size: 91549
       nfiles: 25
     - path: src/models
       hash: md5
-      md5: 865dee23c6cc260d42da67b1abe573ec.dir
-      size: 140863
-      nfiles: 22
+      md5: 3686627c0d933cf187c84d404181d1a9.dir
+      size: 190100
+      nfiles: 30
     - path: src/monitoring
       hash: md5
-      md5: fd621ef84e5393e39afe7090693812fb.dir
-      size: 5360
-      nfiles: 4
+      md5: 467816612555ed99960b3253cab8bfb7.dir
+      size: 8281
+      nfiles: 5
+    - path: src/storage.py
+      hash: md5
+      md5: 19102eb5453656c65279ef0691717b6c
+      size: 1251
     params:
       params.yaml:
         business:
@@ -323,61 +447,56 @@ stages:
     outs:
     - path: artifacts/lgbm_model/bundle
       hash: md5
-      md5: 06fb65c4b87e04e8156d7384a4735316.dir
-      size: 779486
+      md5: 80a16f0cab854d7d433d6cb6ea2cd2ae.dir
+      size: 4266868
       nfiles: 11
     - path: artifacts/lgbm_model/feature_builder.joblib
       hash: md5
-      md5: 766b87f7c38cfbcba1b3a6123cc17e2e
-      size: 36539
+      md5: af3be305ec83c117cc3914e7aee1c66b
+      size: 36541
     - path: artifacts/lgbm_model/feature_importance.csv
       hash: md5
       md5: 1992d83bbfbcd9592f2081ad152c42a5
       size: 23908
     - path: artifacts/lgbm_model/metrics.json
       hash: md5
-      md5: 7d1b69056904ad48c48649ace3a1b40a
-      size: 1036
+      md5: b49b39c169096403c6d37bb7c524e0f2
+      size: 1039
     - path: artifacts/lgbm_model/model.joblib
       hash: md5
-      md5: 749b53157a3b7a0ffe3feabd3775866d
-      size: 382704
+      md5: 041f4a9bee1a753538a3c3e90869ea4a
+      size: 3869408
     - path: artifacts/lgbm_model/preparation_fingerprint.txt
       hash: md5
-      md5: 9f43c18c31c1c8c0ededffe4f2eb4cb8
+      md5: 7ea9d920eb5c3e888b8005ff77c1d164
       size: 64
     - path: artifacts/lgbm_model/selected_features.json
       hash: md5
       md5: 50d0623b2a12a3ec5024dad4cd344643
       size: 9549
-  train@xgb:
-    cmd: python -m src.models.train --model xgb
+  fit@xgb:
+    cmd: python -m src.models.train --model xgb --isolated --dvc-outputs
     deps:
     - path: data/processed/holdout_features.parquet
       hash: md5
       md5: 0d625b02e18667df52fc05e2e28b6005
       size: 3996952
-      isexec: true
     - path: data/processed/holdout_ids.json
       hash: md5
       md5: 6c7cfacc4cfcc40dd3c0521382990e88
       size: 369016
-      isexec: true
     - path: data/processed/tables.joblib
       hash: md5
-      md5: bd66eb981cdf4ef742c697e785cc2a25
-      size: 3161734967
-      isexec: true
+      md5: 8c0c4cd9bf8b29f37d2643163c249ea7
+      size: 3161734977
     - path: data/processed/test_features.parquet
       hash: md5
       md5: cc89787d564e20adb821182a5e174798
       size: 4247404
-      isexec: true
     - path: data/processed/train_features.parquet
       hash: md5
       md5: df51698b072a019f2168a6f8524c835b
       size: 19247086
-      isexec: true
     - path: src/config.py
       hash: md5
       md5: 2c7245c928f167d6043abc85d39c28f5
@@ -385,29 +504,33 @@ stages:
       isexec: true
     - path: src/data
       hash: md5
-      md5: 1a2ac7143cc07009b06729a5a3239bf7.dir
-      size: 33781
+      md5: c1b4071d7d6e81c57f191d5c25214a9c.dir
+      size: 37610
       nfiles: 6
     - path: src/evaluation
       hash: md5
-      md5: c21c2fd4fb22f85b31a7afc4a48d481e.dir
-      size: 45616
-      nfiles: 7
+      md5: 3961bb6566f1f43b94eedff0adb45b2f.dir
+      size: 50637
+      nfiles: 8
     - path: src/features
       hash: md5
-      md5: b19e5ff17b8092f70570651238377be6.dir
-      size: 89969
+      md5: 8c4ab4c21ec6b3c6243a14fef60c2e39.dir
+      size: 91549
       nfiles: 25
     - path: src/models
       hash: md5
-      md5: 865dee23c6cc260d42da67b1abe573ec.dir
-      size: 140863
-      nfiles: 22
+      md5: 3686627c0d933cf187c84d404181d1a9.dir
+      size: 190100
+      nfiles: 30
     - path: src/monitoring
       hash: md5
-      md5: fd621ef84e5393e39afe7090693812fb.dir
-      size: 5360
-      nfiles: 4
+      md5: 467816612555ed99960b3253cab8bfb7.dir
+      size: 8281
+      nfiles: 5
+    - path: src/storage.py
+      hash: md5
+      md5: 19102eb5453656c65279ef0691717b6c
+      size: 1251
     params:
       params.yaml:
         business:
@@ -445,65 +568,56 @@ stages:
     outs:
     - path: artifacts/xgb_model/bundle
       hash: md5
-      md5: fe8d029e67d828a03d2f84d8763cb5c3.dir
-      size: 849190
+      md5: c8f666fa378b7f237ceabd411d42998e.dir
+      size: 5481711
       nfiles: 11
     - path: artifacts/xgb_model/feature_builder.joblib
       hash: md5
-      md5: 766b87f7c38cfbcba1b3a6123cc17e2e
-      size: 36539
-      isexec: true
+      md5: af3be305ec83c117cc3914e7aee1c66b
+      size: 36541
     - path: artifacts/xgb_model/feature_importance.csv
       hash: md5
       md5: 1992d83bbfbcd9592f2081ad152c42a5
       size: 23908
-      isexec: true
     - path: artifacts/xgb_model/metrics.json
       hash: md5
-      md5: 542cd44774070a6dddf62a1b9454da20
-      size: 1036
+      md5: 22a21fbf0f255f950c1edbc4e271e1d3
+      size: 1034
     - path: artifacts/xgb_model/model.joblib
       hash: md5
-      md5: 7a173bd7c4ad4d830a7a453fa01a1b7a
-      size: 452411
+      md5: 6134e81369d86af03dc5d8825a0fdd33
+      size: 5084165
     - path: artifacts/xgb_model/preparation_fingerprint.txt
       hash: md5
-      md5: 9f43c18c31c1c8c0ededffe4f2eb4cb8
+      md5: 7ea9d920eb5c3e888b8005ff77c1d164
       size: 64
-      isexec: true
     - path: artifacts/xgb_model/selected_features.json
       hash: md5
       md5: 50d0623b2a12a3ec5024dad4cd344643
       size: 9549
-      isexec: true
-  train@catboost:
-    cmd: python -m src.models.train --model catboost
+  fit@catboost:
+    cmd: python -m src.models.train --model catboost --isolated --dvc-outputs
     deps:
     - path: data/processed/holdout_features.parquet
       hash: md5
       md5: 0d625b02e18667df52fc05e2e28b6005
       size: 3996952
-      isexec: true
     - path: data/processed/holdout_ids.json
       hash: md5
       md5: 6c7cfacc4cfcc40dd3c0521382990e88
       size: 369016
-      isexec: true
     - path: data/processed/tables.joblib
       hash: md5
-      md5: bd66eb981cdf4ef742c697e785cc2a25
-      size: 3161734967
-      isexec: true
+      md5: 8c0c4cd9bf8b29f37d2643163c249ea7
+      size: 3161734977
     - path: data/processed/test_features.parquet
       hash: md5
       md5: cc89787d564e20adb821182a5e174798
       size: 4247404
-      isexec: true
     - path: data/processed/train_features.parquet
       hash: md5
       md5: df51698b072a019f2168a6f8524c835b
       size: 19247086
-      isexec: true
     - path: src/config.py
       hash: md5
       md5: 2c7245c928f167d6043abc85d39c28f5
@@ -511,29 +625,33 @@ stages:
       isexec: true
     - path: src/data
       hash: md5
-      md5: 1a2ac7143cc07009b06729a5a3239bf7.dir
-      size: 33781
+      md5: c1b4071d7d6e81c57f191d5c25214a9c.dir
+      size: 37610
       nfiles: 6
     - path: src/evaluation
       hash: md5
-      md5: c21c2fd4fb22f85b31a7afc4a48d481e.dir
-      size: 45616
-      nfiles: 7
+      md5: 3961bb6566f1f43b94eedff0adb45b2f.dir
+      size: 50637
+      nfiles: 8
     - path: src/features
       hash: md5
-      md5: b19e5ff17b8092f70570651238377be6.dir
-      size: 89969
+      md5: 8c4ab4c21ec6b3c6243a14fef60c2e39.dir
+      size: 91549
       nfiles: 25
     - path: src/models
       hash: md5
-      md5: 865dee23c6cc260d42da67b1abe573ec.dir
-      size: 140863
-      nfiles: 22
+      md5: 3686627c0d933cf187c84d404181d1a9.dir
+      size: 190100
+      nfiles: 30
     - path: src/monitoring
       hash: md5
-      md5: fd621ef84e5393e39afe7090693812fb.dir
-      size: 5360
-      nfiles: 4
+      md5: 467816612555ed99960b3253cab8bfb7.dir
+      size: 8281
+      nfiles: 5
+    - path: src/storage.py
+      hash: md5
+      md5: 19102eb5453656c65279ef0691717b6c
+      size: 1251
     params:
       params.yaml:
         business:
@@ -571,28 +689,28 @@ stages:
     outs:
     - path: artifacts/catboost_model/bundle
       hash: md5
-      md5: 3fe46d7e8f6c78d96b1a94c4889a4df5.dir
-      size: 1303544
+      md5: 9be3e31cde90131332d12bc5a628bb83.dir
+      size: 859482
       nfiles: 11
     - path: artifacts/catboost_model/feature_builder.joblib
       hash: md5
-      md5: 766b87f7c38cfbcba1b3a6123cc17e2e
-      size: 36539
+      md5: af3be305ec83c117cc3914e7aee1c66b
+      size: 36541
     - path: artifacts/catboost_model/feature_importance.csv
       hash: md5
       md5: 1992d83bbfbcd9592f2081ad152c42a5
       size: 23908
     - path: artifacts/catboost_model/metrics.json
       hash: md5
-      md5: 8b275bc3c6c1d4f059cb5912ae9085aa
-      size: 1036
+      md5: c3dc76a4b5b0edc1b3039a8a493f75a5
+      size: 1034
     - path: artifacts/catboost_model/model.joblib
       hash: md5
-      md5: ed2a1cad898912311a50a647a30c8a7d
-      size: 906717
+      md5: b3dbe21fa330e836d7f232df6ce343b0
+      size: 462040
     - path: artifacts/catboost_model/preparation_fingerprint.txt
       hash: md5
-      md5: 9f43c18c31c1c8c0ededffe4f2eb4cb8
+      md5: 7ea9d920eb5c3e888b8005ff77c1d164
       size: 64
     - path: artifacts/catboost_model/selected_features.json
       hash: md5
