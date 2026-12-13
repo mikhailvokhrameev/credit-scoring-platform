@@ -1,6 +1,6 @@
 # Credit Scoring MLOps
 
-The MLOps component of [Credit Scoring Platform](../README.md) takes Home Credit Default Risk data through preparation, training, evaluation, model registration, and release packaging for [Credit Risk Sandbox](../apps/loansight/README.md).
+The MLOps component of [Credit Scoring Platform](../README.md) takes Home Credit Default Risk data through preparation, training, evaluation, model registration, and release packaging for [Credit Risk Sandbox](../apps/credit-risk-sandbox/README.md).
 
 <!-- Screenshot: insert the current DVC DAG or an MLflow run comparison with the evaluation split visible. -->
 
@@ -26,7 +26,7 @@ make smoke
 make check-mlops
 ```
 
-The smoke test exercises training on synthetic data without Kaggle, Django, or a separately running tracking server. For a synthetic release you can score in the browser, follow the [web demo](../apps/loansight/README.md#run-a-scored-demo).
+The smoke test exercises training on synthetic data without Kaggle, Django, or a separately running tracking server. For a synthetic release you can score in the browser, follow the [web demo](../apps/credit-risk-sandbox/README.md#run-a-scored-demo).
 
 ## Prepare and train on Home Credit data
 

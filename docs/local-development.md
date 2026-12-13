@@ -69,7 +69,7 @@ make integration
 cd mlops
 uv sync --locked --group dev
 MLFLOW_TRACKING_URI=http://127.0.0.1:5000 uv run --locked python -m scripts.synthetic_release --two-versions --output-dir ../artifacts/releases
-cd ../apps/loansight/frontend
+cd ../apps/credit-risk-sandbox/frontend
 npm ci
 npx playwright install --with-deps chromium
 E2E_BASE_URL=http://127.0.0.1:5173 npx playwright test e2e/what-if-real-stack.spec.js --grep "repeat and restore"

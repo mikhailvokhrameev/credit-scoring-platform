@@ -15,28 +15,28 @@ jobs:
           enable-cache: true
       - uses: actions/setup-node@v4
         with:
-          node-version-file: apps/loansight/frontend/.nvmrc
+          node-version-file: apps/credit-risk-sandbox/frontend/.nvmrc
           cache: npm
-          cache-dependency-path: apps/loansight/frontend/package-lock.json
+          cache-dependency-path: apps/credit-risk-sandbox/frontend/package-lock.json
       - run: make up
       - run: make integration
       - run: cd mlops && uv sync --locked --group dev
       - name: Train, gate and activate a synthetic release
         run: cd mlops && MLFLOW_TRACKING_URI=http://127.0.0.1:${MLFLOW_PORT} uv run --locked python -m scripts.synthetic_release --two-versions --output-dir ../artifacts/releases
-      - run: cd apps/loansight/frontend && npm ci && npx playwright install --with-deps chromium
+      - run: cd apps/credit-risk-sandbox/frontend && npm ci && npx playwright install --with-deps chromium
       - name: Run real browser assessment
         run: |
           export E2E_MODEL_VERSION=$(python3 -c "import json; print(json.load(open('artifacts/releases/active/release.json'))['default']['version'])")
-          cd apps/loansight/frontend
+          cd apps/credit-risk-sandbox/frontend
           E2E_BASE_URL=http://127.0.0.1:${FRONTEND_PORT} npx playwright test e2e/real-stack.spec.js --grep "synthetic release serves"
       - name: Verify repeatable what-if experiments
         run: |
-          cd apps/loansight/frontend
+          cd apps/credit-risk-sandbox/frontend
           E2E_BASE_URL=http://127.0.0.1:${FRONTEND_PORT} npx playwright test e2e/what-if-real-stack.spec.js --grep "repeat and restore"
       - name: Verify history while serving is unavailable
         run: |
           docker compose stop serving
-          cd apps/loansight/frontend
+          cd apps/credit-risk-sandbox/frontend
           E2E_BASE_URL=http://127.0.0.1:${FRONTEND_PORT} E2E_OFFLINE_HISTORY=1 npx playwright test e2e/what-if-real-stack.spec.js --grep "saved results"
           cd ../../..
           docker compose up -d --wait serving
@@ -44,7 +44,7 @@ jobs:
         run: |
           docker compose restart backend
           docker compose up -d --wait backend
-          cd apps/loansight/frontend
+          cd apps/credit-risk-sandbox/frontend
           E2E_BASE_URL=http://127.0.0.1:${FRONTEND_PORT} npx playwright test e2e/real-stack.spec.js --grep "history survives"
   mlops:
     runs-on: ubuntu-latest
@@ -60,9 +60,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version-file: apps/loansight/frontend/.nvmrc
+          node-version-file: apps/credit-risk-sandbox/frontend/.nvmrc
           cache: npm
-          cache-dependency-path: apps/loansight/frontend/package-lock.json
+          cache-dependency-path: apps/credit-risk-sandbox/frontend/package-lock.json
       - run: make check-frontend
   backend:
     runs-on: ubuntu-latest

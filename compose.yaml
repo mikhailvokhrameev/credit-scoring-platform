@@ -47,7 +47,7 @@ services:
       timeout: 3s
       retries: 30
   backend:
-    build: ./apps/loansight/backend
+    build: ./apps/credit-risk-sandbox/backend
     environment:
       SECRET_KEY: ${SECRET_KEY:-local-development-only-change-before-sharing}
       DEBUG: "true"
@@ -67,7 +67,7 @@ services:
       timeout: 3s
       retries: 30
   frontend:
-    build: ./apps/loansight/frontend
+    build: ./apps/credit-risk-sandbox/frontend
     environment:
       BACKEND_PROXY_TARGET: http://backend:8000
     ports: ["127.0.0.1:${FRONTEND_PORT:-5173}:5173"]
