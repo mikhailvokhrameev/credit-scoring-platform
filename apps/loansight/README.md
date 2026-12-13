@@ -1,135 +1,72 @@
-# LoanSight - Web Service for Credit Risk ML Model Experiments
+# Credit Risk Sandbox
 
-This repository contains a project for developing a web service to experiment with trained classical machine learning models on the Home Credit Default Risk dataset. The service takes client data from the database, runs the selected ML model, and returns the default probability along with a human-readable risk label (Low / Medium / High) and an interactive SHAP waterfall chart—a visual explanation of which specific features influenced the prediction and in which direction.
+Credit Risk Sandbox is the web service in [Credit Scoring Platform](../../README.md). It lets you investigate predictions from released credit-scoring models on prepared borrower profiles.
 
-<div align="center">
-<img src="https://github.com/user-attachments/assets/07d1e6eb-31e3-4aa1-9622-5620cbfb4043" width="800"><br>
-<em>Home page</em>
-</div>
+<!-- Screenshot: insert the current Sandbox with a profile, two exact model versions, and a completed what-if comparison. -->
 
----
+## Experiment workflow
 
-### Why I Built This Project
+1. Open the **Sandbox** and select a demo profile from the active release.
+2. Select a model version, or compare two versions on the same profile.
+3. Inspect the probability of default and the local SHAP contributions for each prediction. Model-to-model probability differences are expressed in percentage points. SHAP contributions use the model output space declared by serving, such as log-odds.
+4. Edit supported application inputs and rerun to see how the prediction changes relative to the original profile. The scenario retains the profile's historical aggregates.
+5. Reopen a saved experiment to review the result and restore its settings. The **Models** page lists the released versions and exposes available model metrics.
 
-I wanted to move beyond educational and research-oriented ML projects to create a full-fledged ML web service.
+The application uses a shared local workspace. The model catalog and experiment history are available to anyone who can access that deployment. Experiments persist in PostgreSQL across restarts. Release publication is an operator action.
 
-I gained experience working with:
-- ML model interpretability using SHAP values and their visualization;
-- Building REST APIs with Django REST Framework and JWT authentication;
-- Developing SPAs in React with Vite and Tailwind CSS;
-- Full-stack containerization (Django + React + PostgreSQL) using Docker Compose;
-- Designing a production-like feature store (200+ features) and feature engineering on top of it.
+<!-- Screenshot: insert the current Models page showing released versions and available metrics. -->
+<!-- Screenshot: insert a saved experiment with the profile, model versions, and scenario settings. -->
 
----
+## Start the web service
 
-### Tech Stack
+With Docker and the Compose plugin running, execute these commands from the repository root:
 
-#### Backend
+```sh
+make up
+make integration
+```
 
-- **Python 3.11**
-- **Django 4.2** - web framework, ORM, migrations, user management
-- **Django REST Framework** - building REST APIs
-- **djangorestframework-simplejwt** - JWT authentication; tokens are stored in httpOnly cookies for XSS protection
-- **django-cors-headers** - CORS headers to allow requests from the React frontend
-- **PostgreSQL 15** - relational DBMS; stores users, experiments, model metadata, and features for ~300,000 clients
-- **psycopg2-binary** - Python → PostgreSQL adapter
-- **python-decouple** - loading configuration from a `.env` file
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Run the integration check on a fresh stack before activating a release or creating users. An empty model catalog is expected until a release is active. Run `make down` to stop the stack and retain its volumes.
 
-#### Machine Learning
+| Surface | Default address |
+| --- | --- |
+| React frontend | `http://127.0.0.1:5173` |
+| Django API | `http://127.0.0.1:8000/api/` |
+| MLflow | `http://127.0.0.1:5000` |
+| PostgreSQL | `127.0.0.1:55432` |
+| FastAPI serving | Internal Compose network |
 
-- **scikit-learn** - Pipeline for LogisticRegression (SimpleImputer + StandardScaler + classifier)
-- **LightGBM, XGBoost, CatBoost**
-- **SHAP** - computing feature contributions (TreeExplainer for gradient boosting models, LinearExplainer for LogReg); prediction explanations
-- **joblib** - serialization and fast loading of trained models with in-memory caching
-- **numpy, pandas**
+See [local development](../../docs/local-development.md) for port overrides and isolated Compose projects.
 
-#### Frontend
+## Run a scored demo
 
-- **React 19** - SPA framework, component-based architecture
-- **Vite 8** - bundler and dev server with HMR, fast rebuilds
-- **Tailwind CSS 3** - Utility-first CSS, all styling directly in JSX
-- **Recharts** - visualization of SHAP waterfall charts and model metrics
-- **Axios** - HTTP client for API requests, interceptors for automatic token refresh
-- **React Router v7** - client-side routing (SPA navigation without page reloads)
+Use a fresh checkout with an empty `artifacts/releases` directory and the stack started above. The release script activates the release in the supplied directory. The demo needs uv and Python 3.10.
 
-#### Infrastructure
+From the repository root:
 
-- **Docker**
-- **Docker Compose** - orchestration of three containers (db, backend, frontend) with health checks and volumes
-- **pytest + pytest-django** - unit and integration testing of the API
+```sh
+cd mlops
+uv sync --locked --group dev
+MLFLOW_TRACKING_URI=http://127.0.0.1:5000 uv run --locked python -m scripts.synthetic_release \
+  --two-versions --output-dir ../artifacts/releases
+```
 
----
+Open [the Sandbox](http://127.0.0.1:5173/sandbox), choose a demo profile, and compare the two released LightGBM versions. Change an input, run the comparison again, then reopen it from history. The demo uses synthetic data. Changing the published MLflow port requires updating `MLFLOW_TRACKING_URI` in the command.
 
-### Key Features
+## Architecture
 
-#### Local workspace
-LoanSight opens directly on the experiment dashboard without registration. The model catalog and experiment history are shared by everyone who can access this local deployment. Experiments persist in the database across restarts; each prediction requires an explicit demo application ID. Model publication remains an operator action outside the UI. Existing account-owned history is not part of the local workspace.
+- [React, Vite, and Recharts](frontend/) render the workspace. The browser sends requests to Django through Vite's same-origin `/api` proxy.
+- [Django REST Framework](backend/) exposes the profile, model, scoring, and experiment endpoints. PostgreSQL stores experiment history.
+- [FastAPI serving](../../services/serving/README.md) loads the active release and scores exact registered versions with their fitted preprocessing. It validates the release contents before serving predictions and produces local SHAP explanations.
+- The [MLOps pipeline](../../mlops/README.md) trains and tracks models separately. The [release manifest](../../contracts/release-manifest.schema.json) connects each exact model version and run to its bundle and demonstration snapshot.
 
-#### Credit Risk Assessment (Single Model Mode)
-The user enters a client ID from the database. The backend loads 200+ features for the client, applies the chosen ML model, and returns:
-- **Default probability** (0–100%);
-- **Risk label**: Low (< 7%), Medium (7–14%), High (> 14%);
-- **SHAP waterfall chart** — bar chart displaying the top 15 features that shifted the prediction up or down from the base value.
+## Development and verification
 
-<div align="center">
-<img src="https://github.com/user-attachments/assets/2e333748-6cac-4d7c-87f4-746088717640" width="800"><br>
-<em>Experiment creation page (Single model mode)</em>
-</div>
-<br>
-<div align="center">
-<img src="https://github.com/user-attachments/assets/9d090f5e-d5bf-4d5b-9745-d3ecb036850b" width="800"><br>
-<em>Experiment result page (Single model mode)</em>
-</div>
+The frontend targets Node 22.22.0 via [`.nvmrc`](frontend/.nvmrc). The backend uses Python 3.11 and uv. From the repository root:
 
-#### Credit Risk Assessment (Model Comparison Mode)
-Two models run simultaneously (in parallel via `ThreadPoolExecutor`). The response contains probabilities, risk labels, SHAP charts, and inference latency for each model, as well as the percentage-point difference between their scores.
+```sh
+make check-backend
+make check-frontend
+```
 
-<div align="center">
-<img src="https://github.com/user-attachments/assets/b24cb7dd-790b-4fd2-81be-61bb7ea9a0ca" width="800"><br>
-<em>Experiment creation page (Model comparison mode)</em>
-</div>
-<br>
-<div align="center">
-<img src="https://github.com/user-attachments/assets/bf31067b-07d2-4f43-90ee-997d8ed86ffb" width="800"><br>
-<em>Experiment result page (Model comparison mode)</em>
-</div>
-
-#### Manual Feature Override Mode
-Before running the assessment, users can open a panel to modify numerical (income, credit amount, employment length, external scoring scores) and categorical (employment type, marital status, education level, etc.) client features. This enables "what-if" scenario modeling.
-
-<div align="center">
-<img src="https://github.com/user-attachments/assets/90c06a7e-c6e4-4522-961e-7e25d2faa4a1" width="800"><br>
-<em>Experiment creation page (Manual feature override mode)</em>
-</div>
-
-#### Multi-currency Support
-Numerical monetary fields (AMT_INCOME_TOTAL, AMT_CREDIT, etc.) are displayed in the selected currency (RUB, USD, EUR, GBP, KZT, BYN). Exchange rates are fetched from an external API in real time and cached for one hour.
-
-#### Client Selector
-Two ways to find a client for analysis:
-- **Presets** — 5 archetypes (Ideal Borrower, At Risk, Young Specialist, Typical Defaulter, Pensioner) filtered from the database by predefined conditions;
-- **Filter Search** — filtering by age, income, and past delinquency status; returns 10 random matching clients.
-
-#### Experiment History
-All executed assessments are saved in the database. In the "Experiments Log" section, users can view cards of past experiments (type, score, date) and click any card to open a full modal window with the result and SHAP plot. Individual records or the entire history can be deleted with a single click.
-
-<div align="center">
-<img src="https://github.com/user-attachments/assets/699555df-180e-4c79-bdd9-5654aafe1d8a" width="800"><br>
-<em>Experiment history page</em>
-</div>
-
-#### Model Management
-The "Models" page displays all registered models alongside metrics (ROC AUC, Gini, KS, F1, etc.) and progress bars. Through the UI, users can upload a new model (a `.joblib` file + `metadata.json` containing feature names and metrics) or delete an existing one.
-
-<div align="center">
-<img src="https://github.com/user-attachments/assets/03711380-ab8f-4aea-baa4-cd2ffb84a6f2" width="800"><br>
-<em>Model management page</em>
-</div>
-
----
-
-## Running with Docker
-
-Start the current LoanSight stack from the `credit-scoring-platform` repository
-root. See the [root startup instructions](../../README.md#run-loansight-locally)
-for the commands, published ports and first-run checks.
+The [local development guide](../../docs/local-development.md) includes the Playwright test for comparing two models, repeating a scenario, and restoring it from history against the running stack. For release validation and inference diagnostics, see the [serving guide](../../services/serving/README.md).
