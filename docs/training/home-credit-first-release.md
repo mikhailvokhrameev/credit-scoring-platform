@@ -70,3 +70,20 @@ The `features` lock was refreshed for the existing outputs. The historical
 `fit@*` lock entries still describe the original training runs. DVC will
 require a new fit when reproducing those stages with the corrected evaluation
 code.
+
+## Training-only fairness research
+
+On 2026-12-13, research run `f36297f9caea4c23a34e8e0891495e85` trained
+LogReg with fixed `C=1.0`, three stratified CV folds and seed 42. The research
+input identity was
+`sha256:b342a71ebda27e72698c907ff4eaf2f1b8efe731c2a9028d2eac86a539dbe8b4`;
+the recorded holdout ID file checksum remained the one above. Research mode
+used training rows only and did not score the holdout. At its OOF business
+threshold of 0.52, OOF ROC-AUC was 0.768052 and business loss was 134711;
+age DI was 0.574651 and EO gap 0.336487, while gender DI was 0.906556 and
+EO gap 0.056849. The `XNA` gender group had two rows and was excluded by
+the 30-row minimum. Tables and metrics are in the local run artifacts and
+MLflow. This exploratory result does not pass or substitute for a release
+gate; threshold selection and these diagnostics use the same OOF predictions.
+Task #4 still needs an eligible candidate and an evaluation protocol that
+accounts for the previously observed holdout results.
