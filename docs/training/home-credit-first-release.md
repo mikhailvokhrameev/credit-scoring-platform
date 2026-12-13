@@ -87,3 +87,13 @@ MLflow. This exploratory result does not pass or substitute for a release
 gate; threshold selection and these diagnostics use the same OOF predictions.
 Task #4 still needs an eligible candidate and an evaluation protocol that
 accounts for the previously observed holdout results.
+
+A second research run, `c91a9acbc7824f859c33fb07e3ba0926`, used the same
+training data, folds and fixed parameters but excluded `DAYS_BIRTH` alongside
+`CODE_GENDER` from model features. It selected the same OOF threshold, 0.52.
+Age DI was 0.582083 and EO gap 0.328259; gender DI was 0.906746 and EO gap
+0.056441. OOF ROC-AUC was 0.768255 and business loss 134791. Removing the
+direct age field made only a small improvement in this exploratory comparison;
+other derived and proxy features remain. This run also did not score the
+holdout or produce an approved candidate. Its full configuration is stored
+with the local MLflow run.
