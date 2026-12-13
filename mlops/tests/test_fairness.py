@@ -44,6 +44,11 @@ def test_fairness_summary_all_rejected_is_nan_not_crash():
     assert np.isnan(s["di_ratio"]) and s["eo_gap"] == 0.0
 
 
+def test_fairness_summary_requires_two_eligible_groups():
+    report = fairness_report(np.array([0, 1, 0]), np.array([.1, .9, .2]), pd.Series(["a", "a", "b"]), .5)
+    assert all(np.isnan(value) for value in fairness_summary(report, min_group_size=2).values())
+
+
 def test_fairness_summary_ignores_tiny_groups(caplog):
     rng = np.random.default_rng(0)
     y = rng.integers(0, 2, 201)
@@ -59,8 +64,9 @@ def test_fairness_summary_ignores_tiny_groups(caplog):
     assert "tiny" in caplog.text and "tiny" in report.index
 
 
-def test_age_groups_edges():
-    assert list(age_groups(pd.Series([29 * 365, 30 * 365, 61 * 365]))) == ["<30", "30-39", "60+"]
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_age_groups_edges(sign):
+    assert list(age_groups(sign * pd.Series([29 * 365, 30 * 365, 61 * 365]))) == ["<30", "30-39", "60+"]
 
 
 def test_reliability_table_and_plot(tmp_path):

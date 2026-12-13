@@ -138,12 +138,8 @@ def _log_guardrails(
         summary = fairness_summary(report, min_group_size)
         fairness[f"holdout_fairness_{attr}_di_ratio"] = summary["di_ratio"]
         fairness[f"holdout_fairness_{attr}_eo_gap"] = summary["eo_gap"]
-        if np.isnan(summary["di_ratio"]):
-            logger.warning(f"Disparate impact ratio for '{attr}' is undefined (NaN); it is left out of min_di")
-    ratios = [v for k, v in fairness.items() if k.endswith("_di_ratio") and not np.isnan(v)]
-    fairness["holdout_fairness_min_di"] = min(ratios) if ratios else float("nan")
-    if np.isnan(fairness["holdout_fairness_min_di"]):
-        logger.warning("holdout_fairness_min_di is NaN: no attribute has a defined disparate impact ratio")
+    ratios = [fairness[f"holdout_fairness_{attr}_di_ratio"] for attr in attributes]
+    fairness["holdout_fairness_min_di"] = min(ratios) if all(np.isfinite(ratios)) else float("nan")
 
     mlflow.log_metrics(fairness)
     mlflow.log_artifacts(str(guardrail_dir), artifact_path="guardrails")

@@ -13,6 +13,7 @@ from mlflow.protos.databricks_pb2 import INVALID_PARAMETER_VALUE, RESOURCE_DOES_
 from mlflow.tracking import MlflowClient
 
 from src.config import load_params
+from src.evaluation.fairness import FAIRNESS_ATTRIBUTES
 from src.models.train import CHALLENGER_ALIAS, MODEL_REGISTRY
 
 logger = logging.getLogger(__name__)
@@ -20,7 +21,13 @@ logger = logging.getLogger(__name__)
 CHAMPION_ALIAS = "champion"
 AUC_METRIC = "holdout_roc_auc"
 DI_METRIC = "holdout_fairness_min_di"
+FAIRNESS_METRICS = tuple(
+    f"holdout_fairness_{attribute}_{metric}"
+    for attribute in FAIRNESS_ATTRIBUTES
+    for metric in ("di_ratio", "eo_gap")
+)
 APPROVAL_TAG = "release_approval"
+APPROVAL_POLICY = "age_and_gender_v1"
 
 
 # MLflow 3.x signals a missing alias with INVALID_PARAMETER_VALUE and a missing model with
@@ -37,11 +44,11 @@ def _alias_version(client: MlflowClient, name: str, alias: str):
         raise
 
 
-def _finite_metric(client: MlflowClient, version, metric: str, role: str) -> float | None:
-    """Read a metric from the version's run; warn and return None when missing or non-finite."""
-    value = client.get_run(version.run_id).data.metrics.get(metric)
+def _finite_metric(metrics: dict[str, float], metric: str, role: str, version: str) -> float | None:
+    """Warn and return None when a metric is missing or non-finite."""
+    value = metrics.get(metric)
     if value is None or not math.isfinite(value):
-        logger.warning(f"Not promoting: {role} v{version.version} has missing or non-finite {metric} ({value})")
+        logger.warning(f"Not promoting: {role} v{version} has missing or non-finite {metric} ({value})")
         return None
     return value
 
@@ -58,9 +65,21 @@ def promote(registered_name: str, params: dict, client: MlflowClient | None = No
         logger.warning(f"Not promoting: {registered_name} has no '{CHALLENGER_ALIAS}' alias")
         return False
     champion = _alias_version(client, registered_name, CHAMPION_ALIAS)
-    auc = _finite_metric(client, challenger, AUC_METRIC, CHALLENGER_ALIAS)
-    min_di = _finite_metric(client, challenger, DI_METRIC, CHALLENGER_ALIAS)
+    metrics = client.get_run(challenger.run_id).data.metrics
+    auc = _finite_metric(metrics, AUC_METRIC, CHALLENGER_ALIAS, challenger.version)
+    min_di = _finite_metric(metrics, DI_METRIC, CHALLENGER_ALIAS, challenger.version)
     if auc is None or min_di is None:
+        return False
+
+    fairness = {
+        metric: _finite_metric(metrics, metric, CHALLENGER_ALIAS, challenger.version)
+        for metric in FAIRNESS_METRICS
+    }
+    if any(value is None for value in fairness.values()):
+        return False
+    attribute_min_di = min(metrics[f"holdout_fairness_{attr}_di_ratio"] for attr in FAIRNESS_ATTRIBUTES)
+    if min_di != attribute_min_di:
+        logger.warning("Not promoting: %s disagrees with attribute metrics", DI_METRIC)
         return False
 
     di_min = params["fairness"]["di_min"]
@@ -69,7 +88,8 @@ def promote(registered_name: str, params: dict, client: MlflowClient | None = No
         return False
 
     if champion is not None:
-        champion_auc = _finite_metric(client, champion, AUC_METRIC, CHAMPION_ALIAS)
+        champion_metrics = client.get_run(champion.run_id).data.metrics
+        champion_auc = _finite_metric(champion_metrics, AUC_METRIC, CHAMPION_ALIAS, champion.version)
         if champion_auc is None:
             return False
         epsilon = params["gate"]["auc_epsilon"]
@@ -88,11 +108,14 @@ def promote(registered_name: str, params: dict, client: MlflowClient | None = No
             metadata = validate_bundle(Path(bundle))
             if metadata["provenance"]["run_id"] != challenger.run_id:
                 raise ValueError("Bundle belongs to a different run")
-            for metric in (AUC_METRIC, DI_METRIC):
-                if metadata["metrics"].get(metric) != client.get_run(challenger.run_id).data.metrics.get(metric):
+            for metric, value in {AUC_METRIC: auc, DI_METRIC: min_di, **fairness}.items():
+                if metadata["metrics"].get(metric) != value:
                     raise ValueError(f"Bundle metric mismatch: {metric}")
             bundle_digest = hashlib.sha256((Path(bundle) / "manifest.json").read_bytes()).hexdigest()
-            approval = json.dumps({"run_id": challenger.run_id, "bundle_checksum": bundle_digest}, sort_keys=True)
+            approval = json.dumps(
+                {"run_id": challenger.run_id, "bundle_checksum": bundle_digest, "policy": APPROVAL_POLICY},
+                sort_keys=True,
+            )
     except Exception as exc:
         logger.warning("Not promoting: invalid inference bundle: %s", exc)
         return False

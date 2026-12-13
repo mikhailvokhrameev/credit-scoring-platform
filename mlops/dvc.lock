@@ -72,14 +72,14 @@ stages:
       isexec: true
     - path: src/data
       hash: md5
-      md5: c1b4071d7d6e81c57f191d5c25214a9c.dir
-      size: 37610
-      nfiles: 6
+      md5: fe079585b258da643ea3aeaa5d9d333a.dir
+      size: 18324
+      nfiles: 3
     - path: src/features
       hash: md5
-      md5: 8c4ab4c21ec6b3c6243a14fef60c2e39.dir
-      size: 91549
-      nfiles: 25
+      md5: a1102ac2cb46cd48999a4bd77c0f4fee.dir
+      size: 47431
+      nfiles: 13
     params:
       params.yaml:
         features:

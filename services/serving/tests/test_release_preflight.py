@@ -46,6 +46,8 @@ def test_two_approved_versions_publish_activate_and_rollback(releases, tmp_path)
         with mlflow.start_run() as run:
             record_training_config(params)
             mlflow.log_metrics({'holdout_roc_auc': .8, 'holdout_fairness_min_di': .9,
+                                'holdout_fairness_age_di_ratio': .9, 'holdout_fairness_age_eo_gap': .1,
+                                'holdout_fairness_gender_di_ratio': .95, 'holdout_fairness_gender_eo_gap': .05,
                                 'final_oof_business_loss': float(index), 'final_oof_roc_auc': .8})
             mlflow.log_dict({'best_business_threshold': .4}, 'inference/thresholds.json')
             mlflow.log_artifacts(str(state), 'inference_state')

@@ -6,14 +6,15 @@ from sklearn.metrics import roc_auc_score
 
 logger = logging.getLogger(__name__)
 
+FAIRNESS_ATTRIBUTES = ("age", "gender")
 DAYS_PER_YEAR = 365
 AGE_BINS = [0, 30, 40, 50, 60, 200]
 AGE_LABELS = ["<30", "30-39", "40-49", "50-59", "60+"]
 
 
 def age_groups(days_birth: pd.Series) -> pd.Series:
-    """Age bands from DAYS_BIRTH given as positive days; values outside [0, 200) years become NaN."""
-    years = days_birth / DAYS_PER_YEAR
+    """Age bands from raw or normalized DAYS_BIRTH offsets, with ages in [0, 200) years."""
+    years = days_birth.abs() / DAYS_PER_YEAR
     return pd.cut(years, AGE_BINS, right=False, labels=AGE_LABELS)
 
 
@@ -57,7 +58,8 @@ def fairness_summary(report: pd.DataFrame, min_group_size: int) -> dict[str, flo
     """Disparate impact ratio (min/max approval rate) and equal opportunity gap.
 
     Groups with n < min_group_size (named in a warning) and NaN rates are excluded from both
-    numbers; they stay in the report table. An undefined value is NaN.
+    numbers; they stay in the report table. Each metric needs two eligible groups with defined rates.
+    An undefined value is NaN.
     """
     small = report.index[report["n"] < min_group_size]
     if len(small):
@@ -67,6 +69,6 @@ def fairness_summary(report: pd.DataFrame, min_group_size: int) -> dict[str, flo
     kept = report[report["n"] >= min_group_size]
     approval = kept["approval_rate"].dropna()
     good = kept["good_approval_rate"].dropna()
-    di_ratio = float(approval.min() / approval.max()) if len(approval) and approval.max() > 0 else float("nan")
-    eo_gap = float(good.max() - good.min()) if len(good) else float("nan")
+    di_ratio = float(approval.min() / approval.max()) if len(approval) >= 2 and approval.max() > 0 else float("nan")
+    eo_gap = float(good.max() - good.min()) if len(good) >= 2 else float("nan")
     return {"di_ratio": di_ratio, "eo_gap": eo_gap}

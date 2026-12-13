@@ -19,7 +19,7 @@ from mlflow.tracking import MlflowClient
 from src.config import ROOT, load_params
 from src.features.snapshot import validate_snapshot
 from src.models.bundle import validate_bundle
-from src.models.promote import APPROVAL_TAG
+from src.models.promote import APPROVAL_POLICY, APPROVAL_TAG
 from src.models.release_manifest import ReleaseManifest
 from src.models.serving_bundle import prepare_serving_bundle
 
@@ -35,9 +35,13 @@ def approved_versions(client, models):
         version = client.get_model_version(name, str(number))
         try:
             decision = json.loads(version.tags[APPROVAL_TAG])
-            if decision['run_id'] != version.run_id or not re.fullmatch(r'[a-f0-9]{64}', decision['bundle_checksum']):
+            if (
+                decision.get('policy') != APPROVAL_POLICY
+                or decision['run_id'] != version.run_id
+                or not re.fullmatch(r'[a-f0-9]{64}', decision['bundle_checksum'])
+            ):
                 raise ValueError('Invalid approval')
-        except (KeyError, TypeError, ValueError):
+        except (AttributeError, KeyError, TypeError, ValueError):
             raise ValueError(f'No valid approval for {name} version {number}') from None
         run = client.get_run(version.run_id)
         if run.info.status != 'FINISHED' or run.info.end_time is None:

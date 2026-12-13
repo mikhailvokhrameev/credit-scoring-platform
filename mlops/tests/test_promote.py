@@ -38,13 +38,18 @@ def client(params):
     return MlflowClient(params["mlflow"]["tracking_uri"])
 
 
-def _register(client: MlflowClient, auc: float, min_di: float | None, alias: str | None = None) -> str:
+def _register(client: MlflowClient, auc: float, min_di: float | None, alias: str | None = None, *, age_eo=0.1) -> str:
     """Create a run with holdout metrics, register it as a new model version, optionally alias it."""
     metrics = {}
     if auc is not None:
         metrics["holdout_roc_auc"] = auc
     if min_di is not None:
         metrics["holdout_fairness_min_di"] = min_di
+        metrics["holdout_fairness_gender_di_ratio"] = min_di
+        metrics["holdout_fairness_gender_eo_gap"] = 0.1
+        metrics["holdout_fairness_age_di_ratio"] = min_di
+        if age_eo is not None:
+            metrics["holdout_fairness_age_eo_gap"] = age_eo
     with mlflow.start_run() as run:
         mlflow.log_metrics(metrics)
         if metrics and all(math.isfinite(v) for v in metrics.values()):
@@ -103,6 +108,13 @@ def test_approval_is_bound_to_each_version_after_challenger_changes(client, para
     with pytest.raises(ValueError, match='No valid approval'):
         approved_versions(client, [(NAME, rejected)])
 
+    version = client.get_model_version(NAME, first)
+    legacy_approval = json.loads(version.tags[promote_module.APPROVAL_TAG])
+    del legacy_approval["policy"]
+    client.set_model_version_tag(NAME, first, promote_module.APPROVAL_TAG, json.dumps(legacy_approval))
+    with pytest.raises(ValueError, match='No valid approval'):
+        approved_versions(client, [(NAME, first)])
+
 
 def test_worse_challenger_rejected(client, params, caplog):
     champion = _register(client, auc=0.78, min_di=0.9, alias="champion")
@@ -154,6 +166,12 @@ def test_nan_min_di_fails_closed(client, params, caplog):
         assert promote(NAME, params, client) is False
     assert _champion(client) is None
     assert "holdout_fairness_min_di" in caplog.text
+
+
+def test_missing_age_evidence_fails_closed(client, params):
+    _register(client, auc=0.80, min_di=0.9, alias="challenger", age_eo=None)
+    assert promote(NAME, params, client) is False
+    assert _champion(client) is None
 
 
 def test_missing_auc_fails_closed(client, params, caplog):
