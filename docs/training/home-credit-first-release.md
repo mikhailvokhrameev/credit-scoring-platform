@@ -97,3 +97,13 @@ direct age field made only a small improvement in this exploratory comparison;
 other derived and proxy features remain. This run also did not score the
 holdout or produce an approved candidate. Its full configuration is stored
 with the local MLflow run.
+
+A third research run, `a1054e5ca52c47ca929488457d0d30d7`, also excluded the
+four features directly derived from `DAYS_BIRTH`: `DAYS_EMPLOYED_PERCENT`,
+`EMPLOYED_TO_BIRTH_RATIO`, `CAR_TO_BIRTH_RATIO` and `PHONE_TO_BIRTH_RATIO`.
+It used the same training data, folds and fixed parameters. At its OOF business
+threshold of 0.53, age DI was 0.582930 and EO gap 0.331618; gender DI was
+0.911798 and EO gap 0.053951. OOF ROC-AUC was 0.768075 and business loss
+134598. The age DI remains far below 0.8, and indirect proxies can remain.
+This training-only experiment did not score the holdout or produce an approved
+candidate; the complete configuration is stored with its local MLflow run.
