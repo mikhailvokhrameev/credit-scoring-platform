@@ -83,9 +83,8 @@ release command activates the synthetic release in the specified output director
 use a fresh checkout to avoid replacing an existing active release.
 
 `make deploy-models RELEASE_ID=<existing-id>` atomically activates an already
-assembled and validated release. The first real cycle remains pending;
-follow [the GPU handoff](training/gpu-handoff.md), including the missing retained
-holdout stop condition, before training or deployment.
+assembled and validated release. For data preparation, holdout verification,
+and release assembly, follow the [MLOps guide](../mlops/README.md#prepare-and-train-on-home-credit-data).
 The serving mount is `artifacts/releases` (read-only); it expects
 `active/release.json` and its referenced bundles/snapshots in this tree. A missing
 release is a supported initial state: serving liveness is 200, readiness is 503,

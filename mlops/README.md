@@ -41,7 +41,9 @@ uv sync --locked --group dev
 uv run --locked dvc dag
 ```
 
-For the first real release, follow the [GPU handoff](../docs/training/gpu-handoff.md) to verify the raw data and retained split. That handoff records the prepared state and its stop condition for a missing or changed holdout. Once those inputs are ready, prepare the full-feature and application-only inputs:
+Check that the raw dataset matches [the tracked DVC data version](data/raw.dvc) before reproducing the pipeline. When reproducing an existing evaluation, restore its retained `data/processed/holdout_ids.json` from private storage and verify its SHA-256 against the evaluation record before and after preparation. Stop if the split file is missing or its checksum differs. Record any newly generated split as a separate evaluation protocol.
+
+Prepare the full-feature and application-only inputs:
 
 ```sh
 uv run --locked dvc repro features features_base
@@ -54,6 +56,15 @@ MLFLOW_TRACKING_URI=http://127.0.0.1:5000 uv run --locked dvc repro train@lgbm
 ```
 
 The other targets are `train@logreg`, `train@xgb`, and `train@catboost`. From the repository root, `make train-all` runs all four against the local tracking stack. Open [MLflow](http://127.0.0.1:5000) to inspect runs. Update the tracking URL if you changed the published port.
+
+For a direct GPU run, use the same prepared data and tracking server. From `mlops/`:
+
+```sh
+export MLFLOW_TRACKING_URI=http://127.0.0.1:5000
+uv run --locked python -m src.models.train --model xgb --device gpu --dvc-outputs
+```
+
+XGBoost and CatBoost require a compatible CUDA host. LightGBM's GPU backend requires an OpenCL-enabled build and runtime. Logistic Regression runs on CPU. After a successful direct run, use `uv run --locked dvc commit --force fit@xgb` to record the outputs for that example. Re-running the CPU DVC training target can retrain the model.
 
 Each `train@<model>` always verifies registration, even when DVC restores its `fit@<model>` dependency from cache. If the run or matching model version is missing from the target registry, run `dvc repro fit@<model> --force` against that registry before retrying verification.
 
@@ -80,13 +91,21 @@ Pass the run IDs that own the metrics, such as the final evaluation child for a 
 
 The promotion CLI checks challenger holdout ROC-AUC against the current champion within the configured tolerance, and checks minimum disparate impact against the configured fairness floor. Missing or non-finite gate metrics fail the gate.
 
-The [release handoff](../docs/training/gpu-handoff.md) describes the exact-version checks, bundle and snapshot export, release assembly, and smoke test. Activate an already assembled and checked release from the repository root:
+From `mlops/`, using the same MLflow tracking server, gate a challenger and assemble an inactive release from an approved exact registry version:
+
+```sh
+uv run --locked python -m src.models.promote --model lgbm
+uv run --locked python -m src.models.release --release-id review \
+  --model-version credit_scoring_lgbm 1
+```
+
+Replace the example version with the approved version. Repeat `--model-version` for each additional version. The first selected version anchors the comparable out-of-fold protocol used to rank the default. Inspect `artifacts/releases/review/release.json` from the repository root and verify the included versions, run IDs, bundles, and snapshots. Activate the checked release from the repository root:
 
 ```sh
 make deploy-models RELEASE_ID=your-checked-release-id
 ```
 
-The [manifest contract](../contracts/release-manifest.schema.json) binds each exact registered version and run ID to a bundle and snapshot. FastAPI serving reads the active release and uses the frozen feature schema and preprocessing for predictions. See the [serving guide](../services/serving/README.md) for activation behavior and inference monitoring.
+The [manifest contract](../contracts/release-manifest.schema.json) binds each exact registered version and run ID to a bundle and snapshot. FastAPI serving reads the active release and uses the frozen feature schema and preprocessing for predictions. After activation, check serving readiness and model availability in the app. To roll back from the repository root, run `python3 scripts/host_environment.py release --rollback`. See the [serving guide](../services/serving/README.md) for activation behavior and inference monitoring.
 
 ## Explore the implementation
 
