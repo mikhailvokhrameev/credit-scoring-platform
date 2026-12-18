@@ -96,7 +96,7 @@ def main(argv=None):
         config['data_version'] = args.data_version
     allowed = {'name', 'model', 'mode', 'data_version', 'data_dir', 'artifact_dir', 'device',
                'features', 'params', 'fixed_params', 'threshold', 'search_space', 'split_sha256',
-               'monitoring_data_sha256'}
+               'monitoring_data_sha256', 'threshold_strategy'}
     unknown = config.keys() - allowed
     if unknown:
         raise ValueError(f'Unknown configuration keys: {sorted(unknown)}')
@@ -157,6 +157,11 @@ def main(argv=None):
     if not trials and (fixed is None or space is not None or args.resume_study):
         raise ValueError('Fixed training requires fixed_params and no search_space or resume')
     threshold = config.get('threshold')
+    strategy = config.get('threshold_strategy', 'business_loss')
+    if strategy not in ('business_loss', 'fairness_constrained'):
+        raise ValueError('Unknown threshold_strategy')
+    if config['mode'] != 'research' and strategy != 'business_loss':
+        raise ValueError('Fairness-constrained selection is only available in research mode')
     if config['mode'] == 'candidate' and (trials or not isinstance(threshold, (float, int)) or not 0 <= threshold <= 1):
         raise ValueError('Candidate requires fixed_params, zero HPO trials and a fixed threshold in [0, 1]')
     if config['mode'] == 'research' and threshold is not None:
@@ -183,7 +188,7 @@ def main(argv=None):
         if config.get('monitoring_data_sha256') and config['monitoring_data_sha256'] != monitoring_hash:
             raise ValueError('Prepared monitoring data does not match monitoring_data_sha256')
     effective = copy.deepcopy(config)
-    effective.update(device=device, data_dir=str(data_dir), artifact_dir=str(artifact_dir),
+    effective.update(threshold_strategy=strategy, device=device, data_dir=str(data_dir), artifact_dir=str(artifact_dir),
                      params=copy.deepcopy(params), resume_study=args.resume_study, split_sha256=split_hash,
                      monitoring_data_sha256=monitoring_hash)
     params['experiment'] = effective

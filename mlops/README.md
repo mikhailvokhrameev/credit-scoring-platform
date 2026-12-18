@@ -116,3 +116,5 @@ The [manifest contract](../contracts/release-manifest.schema.json) binds each ex
 - [Feature engineering](src/features/), [training and registration](src/models/), [evaluation](src/evaluation/), and [monitoring](src/monitoring/)
 - [Exploratory analysis](notebooks/01_EDA.ipynb) and [model interpretation](notebooks/04_interpretation.ipynb)
 - [CI workflow](../.github/workflows/ci.yml) and [local development guide](../docs/local-development.md)
+
+For research runs, set `threshold_strategy: fairness_constrained` in the experiment YAML to minimize OOF business loss among single thresholds with age and gender disparate impact of at least 0.85. The default `business_loss` strategy remains available. Groups below `fairness.min_group_size` are excluded; each attribute needs at least two eligible groups and a defined DI. If no threshold qualifies, the command fails and records the reason in `thresholds.json` and MLflow. The selected threshold and OOF fairness results do not replace holdout evaluation.
