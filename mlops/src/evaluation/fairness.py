@@ -72,3 +72,48 @@ def fairness_summary(report: pd.DataFrame, min_group_size: int) -> dict[str, flo
     di_ratio = float(approval.min() / approval.max()) if len(approval) >= 2 and approval.max() > 0 else float("nan")
     eo_gap = float(good.max() - good.min()) if len(good) >= 2 else float("nan")
     return {"di_ratio": di_ratio, "eo_gap": eo_gap}
+
+
+def select_fair_threshold(y_true, y_proba, attributes, min_group_size, fn_cost, fp_cost, di_min=0.85):
+    """Minimize loss over distinct OOF decisions subject to each attribute's DI."""
+    scores = np.asarray(y_proba, dtype=float)
+    labels = np.asarray(y_true)
+    order = np.argsort(scores, kind="stable")
+    sorted_scores = scores[order]
+    candidates = np.unique(np.r_[0.0, sorted_scores, 1.0])
+    positions = np.searchsorted(sorted_scores, candidates, side="left")
+    positives = np.r_[0, np.cumsum(labels[order] == 1)][positions]
+    negatives = positions - positives
+    losses = fn_cost * positives + fp_cost * (np.count_nonzero(labels == 0) - negatives)
+    eligible = np.ones(len(candidates), dtype=bool)
+    reasons = {}
+    for name, groups in attributes.items():
+        series = pd.Series(np.asarray(groups))
+        sizes = series.value_counts(dropna=True)
+        kept = sizes[sizes >= min_group_size]
+        reasons[name] = {"eligible_groups": int(len(kept)), "excluded_groups": int(len(sizes) - len(kept))}
+        if len(kept) < 2:
+            reasons[name]["reason"] = "Fewer than two eligible groups"
+            eligible[:] = False
+            continue
+        rates = []
+        for group, size in kept.items():
+            members = (series.to_numpy() == group)[order]
+            rates.append(np.r_[0, np.cumsum(members)][positions] / size)
+        rates = np.asarray(rates)
+        maximum = rates.max(axis=0)
+        ratios = np.divide(rates.min(axis=0), maximum, out=np.zeros_like(maximum), where=maximum > 0)
+        reasons[name]["undefined_thresholds"] = int(np.count_nonzero(maximum == 0))
+        reasons[name]["passing_thresholds"] = int(np.count_nonzero((maximum > 0) & (ratios >= di_min)))
+        eligible &= (maximum > 0) & (ratios >= di_min)
+    indices = np.flatnonzero(eligible)
+    result = {"strategy": "fairness_constrained", "di_min": di_min,
+              "min_group_size": min_group_size, "groups": reasons,
+              "feasible_thresholds": int(len(indices))}
+    if len(indices):
+        best = indices[np.argmin(losses[indices])]
+        result.update(best_business_threshold=float(candidates[best]), min_business_loss=float(losses[best]),
+                      status="selected")
+    else:
+        result.update(status="no_feasible_threshold", reason="No threshold satisfies both DI constraints")
+    return result

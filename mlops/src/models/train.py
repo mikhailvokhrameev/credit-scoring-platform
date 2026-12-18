@@ -17,7 +17,7 @@ from sklearn.model_selection import StratifiedKFold
 from src.config import ROOT, load_params, stable_hash
 from src.data.split import file_sha256
 from src.evaluation.explainer import ModelExplainer
-from src.evaluation.fairness import age_groups, fairness_report, fairness_summary
+from src.evaluation.fairness import age_groups, fairness_report, fairness_summary, select_fair_threshold
 from src.evaluation.metrics import compute_all_metrics, evaluate_threshold, plot_reliability, reliability_table
 from src.features.folds import preparation_fingerprint, prepare_folds
 from src.features.pipeline import select_features_ridge, training_side_tables
@@ -439,15 +439,36 @@ def _run_training(
                 f"PR-AUC={metrics['final_oof_average_precision']:.4f}"
             )
 
-            thresholds = (cv_model.optimize_threshold(y.values, cv.oof, fn_cost=fn_cost, fp_cost=fp_cost)
-                          if fixed_threshold is None else {'best_business_threshold': fixed_threshold})
+            strategy = params.get('experiment', {}).get('threshold_strategy', 'business_loss')
+            if research and strategy == 'fairness_constrained':
+                thresholds = select_fair_threshold(
+                    y.values, cv.oof,
+                    {'gender': train_df['CODE_GENDER'].astype(str), 'age': age_groups(train_df['DAYS_BIRTH'])},
+                    params['fairness']['min_group_size'], fn_cost, fp_cost,
+                )
+                thresholds.update(run_id=run_id, data_version=data_identity)
+                mlflow.set_tag('threshold_strategy', strategy)
+            else:
+                thresholds = (cv_model.optimize_threshold(y.values, cv.oof, fn_cost=fn_cost, fp_cost=fp_cost)
+                              if fixed_threshold is None else {'best_business_threshold': fixed_threshold})
             mlflow.log_dict(thresholds, THRESHOLDS_ARTIFACT)
+            if thresholds.get('status') == 'no_feasible_threshold':
+                pd.DataFrame({'SK_ID_CURR': ids, 'probability': cv.oof}).to_parquet(
+                    model_dir / 'oof_predictions.parquet', index=False
+                )
+                (model_dir / 'thresholds.json').write_text(json.dumps(thresholds, indent=2))
+                (model_dir / 'metrics.json').write_text(json.dumps(metrics, indent=2))
+                mlflow.log_metrics(metrics)
+                raise ValueError('No feasible threshold satisfies the fairness constraints')
             oof_business = evaluate_threshold(
                 y.values, cv.oof, thresholds["best_business_threshold"], fn_cost, fp_cost
             )
             metrics |= {f"final_oof_{k}": float(v) for k, v in oof_business.items()}
 
             if research:
+                pd.DataFrame({'SK_ID_CURR': ids, 'probability': cv.oof}).to_parquet(
+                    model_dir / 'oof_predictions.parquet', index=False
+                )
                 metrics |= _log_guardrails(
                     train_df, y.values, cv.oof, thresholds["best_business_threshold"],
                     params["fairness"]["min_group_size"], model_dir / "oof_guardrails",
